@@ -2,7 +2,7 @@
   "name": "histream-stremio",
   "private": true,
   "version": "1.0.0",
-  "description": "Histream with a Stremio-style UI — React web, Capacitor Android, Electron desktop",
+  "description": "Histream with a Stremio-style UI \u2014 React web, Capacitor Android, Electron desktop",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -31,9 +31,33 @@
   "build": {
     "appId": "dpdns.histream.stremio",
     "productName": "Histream Stremio",
-    "files": ["dist/**", "electron/**"],
-    "linux": { "target": ["AppImage", "deb"], "category": "AudioVideo" },
-    "win": { "target": ["nsis", "portable"] },
-    "directories": { "output": "release" }
+    "files": [
+      "dist/**",
+      "electron/**"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "homepage": "https://github.com/xyzyt010/histream-apps",
+  "author": {
+    "name": "histream-apps contributors"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xyzyt010/histream-apps.git"
   }
 }

@@ -165,9 +165,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build release
+      - name: Build release (Femtovg on Windows: Skia Windows prebuilts are unavailable for this skia-bindings version)
         working-directory: apps/rust-one
-        run: cargo build --release
+        run: cargo build --release --no-default-features --features slint/renderer-femtovg
       - uses: actions/upload-artifact@v4
         with:
           name: histream-one-windows
@@ -185,7 +185,7 @@ jobs:
           java-version: 21
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.0.12077973'
+          packages: 'platform-tools platforms;android-35 platforms;android-21 build-tools;35.0.0 ndk;27.0.12077973'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -195,6 +195,8 @@ jobs:
         working-directory: apps/rust-one
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+          ANDROID_PLATFORM: "35"
         run: cargo ndk -t aarch64-linux-android build --release
       - name: Package APK (best effort)
         continue-on-error: true
