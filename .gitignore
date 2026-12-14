@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+build/
+.gradle/
+local.properties
+*.apk
+*.aab
+.DS_Store
+apps/react-stremio/android/app/src/main/assets/public/
+apps/react-stremio/android/app/src/main/assets/capacitor.config.json
+apps/react-stremio/android/app/src/main/assets/capacitor.plugins.json
