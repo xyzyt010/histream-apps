@@ -196,8 +196,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
           ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
-          ANDROID_PLATFORM: "35"
-        run: cargo ndk -t aarch64-linux-android build --release
+        run: cargo ndk -t aarch64-linux-android --platform 35 build --release
       - name: Package APK (best effort)
         continue-on-error: true
         working-directory: apps/rust-one
