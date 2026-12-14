@@ -165,7 +165,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build release (Femtovg on Windows: Skia Windows prebuilts are unavailable for this skia-bindings version)
+      - name: "Build release (Femtovg on Windows; Skia prebuilts unavailable for this skia-bindings version)"
         working-directory: apps/rust-one
         run: cargo build --release --no-default-features --features slint/renderer-femtovg
       - uses: actions/upload-artifact@v4
