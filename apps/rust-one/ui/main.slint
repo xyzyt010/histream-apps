@@ -93,15 +93,24 @@ component PosterCard inherits Rectangle {
             }
             if item.rating != "" : Rectangle {
                 x: 8px; y: 8px;
-                width: 44px; height: 20px;
+                width: 52px; height: 22px;
                 border-radius: 6px;
-                background: #000000b8;
-                Text {
-                    width: 100%; height: 100%;
-                    text: "★ " + item.rating;
-                    color: #ffd28a;
-                    font-size: 11px; font-weight: 800;
-                    horizontal-alignment: center; vertical-alignment: center;
+                background: #000000c2;
+                HorizontalLayout {
+                    padding-left: 4px; padding-right: 7px;
+                    spacing: 4px;
+                    alignment: start;
+                    Image {
+                        width: 15px; height: 15px;
+                        source: @image-url("../assets/ratings/tmdb.png");
+                        image-fit: cover;
+                    }
+                    Text {
+                        text: item.rating;
+                        color: #ffffff;
+                        font-size: 11px; font-weight: 800;
+                        vertical-alignment: center;
+                    }
                 }
             }
             if item.progress > 0.0 : Rectangle {
@@ -389,6 +398,8 @@ export component MainWindow inherits Window {
 
     // ---- detail ----------------------------------------------------------------
     in-out property <string> detail-title: "";
+    in-out property <image> detail-logo;
+    in-out property <bool> has-logo: false;
     in-out property <string> detail-kicker: "";
     in-out property <string> detail-meta: "";
     in-out property <string> detail-overview: "";
@@ -730,7 +741,12 @@ export component MainWindow inherits Window {
                                         color: #a78bfa;
                                         font-size: 11px; font-weight: 800;
                                     }
-                                    Text {
+                                    if root.has-logo : Image {
+                                        width: 420px; height: 76px;
+                                        source: root.detail-logo;
+                                        image-fit: contain;
+                                    }
+                                    if !root.has-logo : Text {
                                         text: root.detail-title;
                                         color: #ffffff;
                                         font-size: 42px; font-weight: 900;
@@ -882,44 +898,21 @@ export component MainWindow inherits Window {
                             alignment: start;
                             Text { text: "Streams"; color: #f5f7fc; font-size: 20px; font-weight: 800; }
                             Text {
-                                text: "Embed servers (dropdown) + your addons, one list. Tap a stream to play.";
+                                text: "From your addons — tap a stream to play. Server choice lives in the player.";
                                 color: #8b93a7; font-size: 12px;
                             }
-                            HorizontalLayout {
-                                spacing: 16px;
-                                alignment: start;
-                                VerticalLayout {
-                                    width: 380px;
-                                    spacing: 10px;
-                                    alignment: start;
-                                    ComboBox {
-                                        model: root.server-names;
-                                        current-index <=> root.selected-server;
-                                        selected(value) => { root.server-changed(root.selected-server); }
-                                    }
-                                    Text {
-                                        text: root.server-desc;
-                                        color: #8b93a7;
-                                        font-size: 13px;
-                                        wrap: word-wrap;
-                                    }
-                                    if root.has-selfhosted : Text {
-                                        text: root.selfhosted-text;
-                                        color: #7ee2a8;
-                                        font-size: 13px; font-weight: 700;
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        alignment: start;
-                                        PillButton {
-                                            width: 150px;
-                                            text: "▶ Play";
-                                            gradient: true;
-                                            clicked => { root.detail-play(); }
-                                        }
-                                    }
-                                }
-                                VerticalLayout {
+                            Text {
+                                text: root.server-desc;
+                                color: #8b93a7;
+                                font-size: 13px;
+                            }
+                            if root.has-selfhosted : Text {
+                                text: root.selfhosted-text;
+                                color: #7ee2a8;
+                                font-size: 13px; font-weight: 700;
+                            }
+                            VerticalLayout {
+                                width: 920px;
                                     spacing: 8px;
                                     alignment: start;
                                     HorizontalLayout {
@@ -956,7 +949,6 @@ export component MainWindow inherits Window {
                                         clicked(idx) => { root.stream-clicked(idx); }
                                     }
                                 }
-                            }
                         }
 
                         if root.cast.length > 0 : VerticalLayout {

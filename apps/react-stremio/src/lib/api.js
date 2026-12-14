@@ -16,7 +16,41 @@ export function setBase(url) {
   localStorage.setItem('hs_backend', base);
 }
 
+const isNative = () => { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch { return false; } };
+const cookieJarKey = (host) => `hs_cookies_${host}`;
+function loadJar(host) { try { return JSON.parse(localStorage.getItem(cookieJarKey(host)) || '{}'); } catch { return {}; } }
+function saveJar(host, jar) { try { localStorage.setItem(cookieJarKey(host), JSON.stringify(jar)); } catch {} }
+
+// On Android (Capacitor WebView) the page origin is https://localhost, so the
+// backend's missing CORS headers would block every API call. CapacitorHttp
+// routes through the native HTTP stack (no CORS), with a manual cookie jar
+// for the guest/account cookies — same model as the Kotlin/Rust apps.
 async function req(url, opts = {}) {
+  if (isNative()) {
+    const { CapacitorHttp } = await import('@capacitor/core');
+    const host = new URL(url).hostname;
+    const jar = loadJar(host);
+    const headers = { Accept: 'application/json', ...(opts.headers || {}) };
+    const jarStr = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+    if (jarStr) headers.Cookie = jarStr;
+    let data;
+    try { data = opts.body ? JSON.parse(opts.body) : undefined; } catch { data = opts.body; }
+    const res = await CapacitorHttp.request({
+      method: opts.method || 'GET', url, headers, data,
+      responseType: 'json', connectTimeout: 30000, readTimeout: 30000,
+    });
+    const sc = res.headers?.['set-cookie'] || res.headers?.['Set-Cookie'];
+    if (sc) {
+      for (const c of Array.isArray(sc) ? sc : [sc]) {
+        const pair = String(c).split(';')[0];
+        const i = pair.indexOf('=');
+        if (i > 0) jar[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
+      }
+      saveJar(host, jar);
+    }
+    if (res.status < 200 || res.status >= 300) throw new Error(res.data?.error || `Request failed (${res.status})`);
+    return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+  }
   const res = await fetch(url, { credentials: 'include', headers: { Accept: 'application/json' }, ...opts });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Request failed (${res.status})`);
   return res.json();

@@ -153,14 +153,22 @@ fun DetailScreen(
                             fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBBcff), letterSpacing = 2.sp,
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text(d.title, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 46.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (d.logoPath != null) {
+                            AsyncImage(imgUrl(d.logoPath, "w500"), Modifier.height(78.dp).widthIn(max = 430.dp), contentScale = ContentScale.Fit)
+                        } else {
+                            Text(d.title, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 46.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                             if (d.year.isNotEmpty()) Text(d.year, fontWeight = FontWeight.SemiBold)
                             d.runtime?.let { if (it > 0) Text(fmtRuntime(it)) }
                             d.voteAverage?.let {
-                                Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFF5A623).copy(alpha = 0.18f)) {
-                                    Text("★ ${"%.1f".format(it)} (${d.voteCount ?: 0})", color = Color(0xFFFFD28A), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                Surface(shape = RoundedCornerShape(6.dp), color = Color.White.copy(alpha = 0.12f)) {
+                                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        PlatformRatingIcon("tmdb", 16.dp)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("${(it * 10).toInt()}% (${d.voteCount ?: 0} votes)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                             d.genres.take(4).forEach { g ->
@@ -250,84 +258,45 @@ fun DetailScreen(
             }
         }
 
-        // ---- streams: server dropdown + addon streams, one section -------------
+        // ---- streams (addon streams only; server choice lives in the player) -----
         Text("Streams", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 24.dp, top = 30.dp))
-        Text("Embed servers (dropdown) + your addons, one list. Tap a stream to play.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 2.dp))
+        Text("From your addons — tap a stream to play. Press Play above for embed servers; switch server anytime inside the player.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 2.dp))
+        if (selfHosted != null) {
+            Text("Also in your library: ${selfHosted!!.fileName}", fontSize = 13.sp, color = Color(0xFF9BE24A), modifier = Modifier.padding(start = 24.dp, top = 8.dp))
+        }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f).widthIn(max = 440.dp)) {
-                ServerDropdown(serversFor(type), server, { picked ->
-                    serverKey = picked.key; setPreferredServer(picked.key)
-                }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
-                        Text(server.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBBcff), modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+        Column(Modifier.padding(horizontal = 24.dp).widthIn(max = 920.dp)) {
+            if (addonNames.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChipPill("All addons", addonFilter == null) { addonFilter = null }
                     }
-                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Text(server.quality, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                    }
-                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Text(server.kind, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                    }
-                    if (server.unreliable) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFF5A623).copy(alpha = 0.20f)) {
-                            Text("⚠ unreliable", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFD28A), modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                        }
+                    items(addonNames) { name ->
+                        FilterChipPill(name, addonFilter == name) { addonFilter = name }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(server.description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp)
-                if (server.key == "self-hosted") {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        selfHosted?.let { "Found in your library: ${it.fileName}" } ?: "Not in the self-hosted library for this title yet.",
-                        fontSize = 13.sp, color = if (selfHosted != null) Color(0xFF9BE24A) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PlayPill("Play") {
-                        if (server.key == "self-hosted" && selfHosted != null) actions.playDirect(selfHosted!!.streamUrl, selfHosted!!.fileName, item)
-                        else actions.playWithServer(item, server, seasonN, episodeN)
-                    }
-                    val embed = serverUrl(server, type, d.id, seasonN, episodeN, d.title, d.year, api.backend)
-                    if (embed.isNotEmpty()) GhostPill("Open server ↗") { openExternal(embed) }
-                }
+                Spacer(Modifier.height(12.dp))
             }
-            Column(Modifier.weight(1.2f)) {
-                if (addonNames.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            FilterChipPill("All addons", addonFilter == null) { addonFilter = null }
-                        }
-                        items(addonNames) { name ->
-                            FilterChipPill(name, addonFilter == name) { addonFilter = name }
-                        }
+            when {
+                streamsLoading -> Text("Asking your addons for streams…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                shownStreams.isEmpty() -> Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text("No addon streams", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "No enabled addon returned a stream for this title/episode. Cinemeta is a catalog/metadata addon (no streams) — install a stream addon in Profile (e.g. Torrentio or Comet). Press Play above — the player lets you switch embed servers anytime.",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
+                        )
                     }
-                    Spacer(Modifier.height(12.dp))
                 }
-                when {
-                    streamsLoading -> Text("Asking your addons for streams…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    shownStreams.isEmpty() -> Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("No addon streams", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "No enabled addon returned a stream for this title/episode. Cinemeta is a catalog/metadata addon (no streams) — install a stream addon in Profile → Addons (e.g. Torrentio or Comet). Embed servers always work.",
-                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
-                            )
+                else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    shownStreams.forEach { s -> StreamCard(s) { label ->
+                        when {
+                            s.url != null -> actions.playDirect(s.url, label, item)
+                            s.infoHash != null -> openExternal("magnet:?xt=urn:btih:${s.infoHash}")
+                            s.externalUrl != null -> openExternal(s.externalUrl)
                         }
-                    }
-                    else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        shownStreams.forEach { s -> StreamCard(s) { label ->
-                            when {
-                                s.url != null -> actions.playDirect(s.url, label, item)
-                                s.infoHash != null -> openExternal("magnet:?xt=urn:btih:${s.infoHash}")
-                                s.externalUrl != null -> openExternal(s.externalUrl)
-                            }
-                        } }
-                    }
+                    } }
                 }
             }
         }

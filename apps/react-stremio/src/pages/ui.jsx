@@ -13,7 +13,7 @@ export function PosterCard({ item, onOpen, onPlay }) {
     <div className="poster" onClick={() => onOpen(item)}>
       <div className="art">
         {poster ? <img src={poster} alt={item.title} loading="lazy" /> : null}
-        {item.rating ? <span className="rate">★ {Number(item.rating).toFixed(1)}</span> : null}
+        {item.rating ? <span className="rate"><img src="./ratings/tmdb.png" alt="TMDB" />{Math.round(Number(item.rating) * 10)}%</span> : null}
         <div className="hover-play" onClick={(e) => { e.stopPropagation(); onPlay?.(item); }}>
           <span><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></span>
         </div>
@@ -28,7 +28,7 @@ export function WideCard({ item, onOpen }) {
   return (
     <div className="wide-card" onClick={() => onOpen(item)}>
       <div className="art">{bg ? <img src={bg} alt={item.title} loading="lazy" /> : null}
-        {item.rating ? <span className="rate" style={{ position: 'absolute', top: 8, left: 8, padding: '3px 7px', borderRadius: 6, background: '#000a', fontSize: 11, fontWeight: 800, color: '#ffd28a' }}>★ {Number(item.rating).toFixed(1)}</span> : null}
+        {item.rating ? <span className="rate"><img src="./ratings/tmdb.png" alt="TMDB" />{Math.round(Number(item.rating) * 10)}%</span> : null}
       </div>
       <h3>{item.title}</h3><p className="sub">{item.year || ''}</p>
     </div>

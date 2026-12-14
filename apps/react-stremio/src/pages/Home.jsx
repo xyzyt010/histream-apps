@@ -78,11 +78,11 @@ export default function Home({ addons, openItem, playItem }) {
         <section className="hero">
           <img className="bg" src={img(hero.backdropPath, 'w1280')} alt="" />
           <div className="hero-in">
-            <span className="hero-kicker">★ Trending · {hero.mediaType === 'tv' ? 'Series' : 'Movie'}</span>
+            <span className="hero-kicker">TRENDING · {hero.mediaType === 'tv' ? 'SERIES' : 'MOVIE'}</span>
             <h1>{hero.title}</h1>
             <div className="hero-meta">
               {hero.year ? <span>{hero.year}</span> : null}
-              {hero.rating ? <span className="chip gold">★ {Number(hero.rating).toFixed(1)}</span> : null}
+              {hero.rating ? <span className="chip"><img src="./ratings/tmdb.png" alt="TMDB" />{Math.round(Number(hero.rating) * 10)}% · TMDB score</span> : null}
               <span className="chip">TMDB {hero.id}</span>
             </div>
             <p>{hero.overview}</p>

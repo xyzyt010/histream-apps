@@ -44,6 +44,7 @@ data class DetailInfo(
     val seasons: List<Int> = emptyList(),
     val cast: List<CastEntry> = emptyList(),
     val trailerKey: String? = null,
+    val logoPath: String? = null,
 )
 
 data class SelfHosted(val streamUrl: String, val fileName: String)
@@ -133,6 +134,9 @@ class HistreamApi(private val http: CookieHttp, private val store: KeyValueStore
             tagline = o.s("tagline") ?: "",
             seasons = o.a("seasons")?.mapNotNull { it.o()?.i("season_number") }?.filter { it > 0 } ?: emptyList(),
             cast = cast, trailerKey = trailer,
+            logoPath = o.o("images")?.a("logos")?.let { logos ->
+                (logos.firstOrNull { it.o()?.s("iso_639_1") == "en" } ?: logos.firstOrNull())?.o()?.s("file_path")
+            },
         )
     }
 

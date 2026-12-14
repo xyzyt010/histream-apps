@@ -78,7 +78,11 @@ fun PosterCard(
                     shape = RoundedCornerShape(6.dp), color = Color.Black.copy(alpha = 0.72f),
                     modifier = Modifier.padding(8.dp).align(Alignment.TopStart),
                 ) {
-                    Text("★ ${"%.1f".format(r)}", color = Color(0xFFFFD28A), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                    Row(Modifier.padding(start = 4.dp, end = 7.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PlatformRatingIcon("tmdb", 15.dp)
+                        Spacer(Modifier.width(4.dp))
+                        Text("${(r * 10).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             if (hovered) {
@@ -209,7 +213,7 @@ fun RatingsPanel(backend: String, http: CookieHttp, store: KeyValueStore, mediaT
                     RatingChip(RatingScore("tmdb", "TMDB", "tmdb", "${(tmdbRating * 10).toInt()}%", tmdbRating * 10, "", "https://www.themoviedb.org/${if (mediaType == "tv") "tv" else "movie"}/$tmdbId"))
                 }
                 if (!imdbId.isNullOrEmpty()) {
-                    RatingChip(RatingScore("imdb", "IMDb", "imdb", "", null, imdbId, "https://www.imdb.com/title/$imdbId"))
+                    RatingChip(RatingScore("imdb", "IMDb", "imdb", imdbId ?: "", null, "", "https://www.imdb.com/title/$imdbId"))
                 }
             }
             Spacer(Modifier.height(6.dp))

@@ -33,7 +33,7 @@ function RatingsPanel({ mediaType, tmdbId, imdbId, tmdbRating }) {
   };
   const fallback = [];
   if (tmdbRating) fallback.push({ label: 'TMDB', icon: 'tmdb', display: `${Math.round(tmdbRating * 10)}%`, score: tmdbRating * 10, votes: '', url: `https://www.themoviedb.org/${mediaType === 'tv' ? 'tv' : 'movie'}/${tmdbId}` });
-  if (imdbId) fallback.push({ label: 'IMDb', icon: 'imdb', display: '', score: null, votes: imdbId, url: `https://www.imdb.com/title/${imdbId}` });
+  if (imdbId) fallback.push({ label: 'IMDb', icon: 'imdb', display: imdbId, score: null, votes: '', url: `https://www.imdb.com/title/${imdbId}` });
 
   if (state === 'loading') return <div className="ratings-panel"><span className="ratings-note">Loading ratings from all agencies (MDBList)…</span></div>;
   if (state === 'done' && ratings?.length) return (
@@ -153,7 +153,7 @@ export default function Detail({ type, id, addons, preferredServer, setPreferred
             <div className="metaline">
               {year ? <span>{year}</span> : null}
               {runtime ? <span>{fmtRuntime(runtime)}</span> : null}
-              {data.vote_average ? <span className="chip gold">★ {Number(data.vote_average).toFixed(1)} ({data.vote_count})</span> : null}
+              {data.vote_average ? <span className="chip"><img src="./ratings/tmdb.png" alt="TMDB" />{Math.round(Number(data.vote_average) * 10)}% · {data.vote_count} votes</span> : null}
               {data.genres?.map((g) => <span key={g.id} className="chip">{g.name}</span>)}
             </div>
             <RatingsPanel mediaType={type} tmdbId={Number(id)} imdbId={imdbId} tmdbRating={data.vote_average} />
@@ -194,34 +194,12 @@ export default function Detail({ type, id, addons, preferredServer, setPreferred
         </>
       )}
 
-      <h2 className="section-title">Streams <span className="hint">embed servers (dropdown) + your addons, one list</span></h2>
-      <div className="streams-wrap">
-        <div className="panel">
-          <h3>Server</h3>
-          <div className="note">Same server catalogue as histream, in priority order. Unreliable servers sit at the bottom. Your choice is remembered across sessions.</div>
-          <select className="server-select" value={serverKey} onChange={(e) => { setServerKey(e.target.value); setPreferredServer(e.target.value); }} aria-label="Streaming server">
-            {SERVERS.filter((s) => (type === 'movie' ? s.supportsMovie : s.supportsTv)).map((s) => (
-              <option key={s.key} value={s.key}>{s.priority < 90 ? '' : s.unreliable ? '⚠ ' : ''}{s.name} · {s.quality}</option>
-            ))}
-          </select>
-          <div className="server-meta">
-            <span className="chip purple">{server.name}</span><span className="chip">{server.quality}</span>
-            <span className="chip">{server.kind}</span>{server.unreliable ? <span className="chip gold">⚠ unreliable</span> : null}
-          </div>
-          <p className="note" style={{ marginTop: 12 }}>{server.description}</p>
-          {server.key === 'self-hosted' ? (
-            selfHosted ? <div className="ok">Found in your library: {selfHosted.fileName}</div> : <div className="note" style={{ marginTop: 10 }}>Not in the self-hosted library for this title yet.</div>
-          ) : null}
-          <div className="btnrow">
-            <button className="btn btn-play" onClick={playServer}><PlayGlyph /> Play</button>
-            {server.key !== 'self-hosted' ? <a className="btn btn-ghost" href={serverUrl(server, serverParams, getBase())} target="_blank" rel="noreferrer">Open server ↗</a> : null}
-          </div>
-        </div>
-
+      <h2 className="section-title">Streams <span className="hint">from your addons — tap to play · server choice lives in the player</span></h2>
+      <div className="streams-wrap streams-single">
         <div>
           {streamsState === 'loading' ? <div className="note" style={{ padding: 6 }}>Asking your addons for streams…</div> : null}
           {streamsState === 'empty' ? (
-            <div className="panel"><h3>No addon streams</h3><div className="note">No enabled addon returned a stream for this title/episode. Cinemeta is a catalog/metadata addon (no streams) — install a stream addon in <a href="#/addons" style={{ color: '#cbbcff' }}>Addons</a>, e.g. Torrentio or Comet. Embed servers on the left always work.</div></div>
+            <div className="panel"><h3>No addon streams</h3><div className="note">No enabled addon returned a stream for this title/episode. Cinemeta is a catalog/metadata addon (no streams) — install a stream addon in <a href="#/addons" style={{ color: '#cbbcff' }}>Addons</a>, e.g. Torrentio or Comet. Press <b>Play</b> above — the player lets you switch embed servers anytime.</div></div>
           ) : (
             <div className="stream-list">
               {streams.map((s, i) => (

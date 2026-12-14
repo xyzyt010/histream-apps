@@ -312,7 +312,7 @@ struct Detail {
     id: i64, media_type: String, title: String, year: String, overview: String,
     poster: String, backdrop: String, vote_average: Option<f64>, vote_count: Option<i64>,
     runtime: Option<i64>, genres: Vec<String>, imdb_id: Option<String>, tagline: String,
-    seasons: Vec<i64>, cast: Vec<(String, String, String)>, trailer_key: Option<String>,
+    seasons: Vec<i64>, cast: Vec<(String, String, String)>, trailer_key: Option<String>, logo_path: Option<String>,
 }
 
 fn detail_from(v: &Value, ty: &str, id: i64) -> Result<Detail, String> {
@@ -337,6 +337,11 @@ fn detail_from(v: &Value, ty: &str, id: i64) -> Result<Detail, String> {
         tagline: v["tagline"].as_str().unwrap_or("").into(),
         seasons: v["seasons"].as_array().map(|a| a.iter().filter_map(|s| s["season_number"].as_i64()).filter(|n| *n > 0).collect()).unwrap_or_default(),
         cast, trailer_key,
+        logo_path: v["images"]["logos"].as_array().and_then(|logos| {
+            logos.iter().find(|l| l["iso_639_1"].as_str() == Some("en"))
+                .or_else(|| logos.first())
+                .and_then(|l| l["file_path"].as_str().map(|s| s.to_string()))
+        }),
     })
 }
 
@@ -475,9 +480,9 @@ fn agency_meta(source: &str) -> Option<(&'static str, &'static str, fn(f64) -> S
         "rottentomatoes_audience" | "audience_score" => ("RT Audience", "rt-audience", |v| format!("{}%", v as i32)),
         "metacritic" => ("Metacritic", "metacritic", |v| format!("{}", v as i32)),
         "metacritic_audience" => ("MC Audience", "metacritic", |v| format!("{}", v as i32)),
-        "letterboxd" => ("Letterboxd", "letterboxd", |v| format!("{:.1}★", v)),
+        "letterboxd" => ("Letterboxd", "letterboxd", |v| format!("{:.1}/5", v)),
         "trakt" => ("Trakt", "trakt", |v| format!("{}%", v as i32)),
-        "rogerebert" | "ebert" => ("RogerEbert.com", "rogerebert", |v| if v >= 0.5 && v <= 4.0 { "★".repeat(v as usize) } else { format!("{}%", v as i32) }),
+        "rogerebert" | "ebert" => ("RogerEbert.com", "rogerebert", |v| if v >= 0.5 && v <= 4.0 { format!("{}/4", v as i32) } else { format!("{}%", v as i32) }),
         "mdblist" | "mdb" => ("MDBList", "mdblist", |v| format!("{}%", v as i32)),
         "myanimelist" | "mal" => ("MyAnimeList", "myanimelist", |v| if v <= 10.0 { format!("{:.1}", v) } else { format!("{}", v as i32) }),
         "simkl" => ("SIMKL", "simkl", |v| format!("{}%", v as i32)),
@@ -671,7 +676,7 @@ fn to_slint_media(images: &ImageCache, m: &RMedia) -> MediaItem {
         media_type: m.media_type.clone().into(),
         title: m.title.clone().into(),
         year: m.year.clone().into(),
-        rating: m.rating.map(|r| format!("{:.1}", r)).unwrap_or_default().into(),
+        rating: m.rating.map(|r| format!("{}%", (r * 10.0) as i32)).unwrap_or_default().into(),
         poster: images.load(&poster_url),
         progress: match (m.progress, m.duration) {
             (Some(p), Some(d)) if d > 0.0 => (p / d) as f32,
@@ -801,9 +806,9 @@ fn apply_hero(ui: &MainWindow, app: &Arc<App>, idx: usize) {
     let m = &inner.hero[idx];
     ui.set_hero_page(idx as i32);
     ui.set_hero_count(inner.hero.len() as i32);
-    ui.set_hero_kicker(format!("★ TRENDING · {}", if m.media_type == "tv" { "SERIES" } else { "MOVIE" }).into());
+    ui.set_hero_kicker(format!("TRENDING · {}", if m.media_type == "tv" { "SERIES" } else { "MOVIE" }).into());
     ui.set_hero_title(m.title.clone().into());
-    ui.set_hero_meta(format!("{}  ·  ★ {:.1}", m.year, m.rating.unwrap_or(0.0)).into());
+    ui.set_hero_meta(format!("{}  ·  {}% TMDB", m.year, (m.rating.unwrap_or(0.0) * 10.0) as i32).into());
     ui.set_hero_overview(shorten(&m.overview, 220).into());
     if let Some(img) = inner.hero_images.get(idx) { ui.set_hero_image(img.to_slint()); }
 }
@@ -962,12 +967,16 @@ fn apply_detail(ui: &MainWindow, app: &Arc<App>, d: Detail) {
     let mut meta = String::new();
     if !d.year.is_empty() { meta.push_str(&d.year); }
     if let Some(r) = d.runtime { if r > 0 { if !meta.is_empty() { meta.push_str("  ·  "); } meta.push_str(&fmt_runtime(r)); } }
-    if let Some(v) = d.vote_average { if !meta.is_empty() { meta.push_str("  ·  "); } meta.push_str(&format!("★ {:.1} ({})", v, d.vote_count.unwrap_or(0))); }
+    if let Some(v) = d.vote_average { if !meta.is_empty() { meta.push_str("  ·  "); } meta.push_str(&format!("{}% TMDB score · {} votes", (v * 10.0) as i32, d.vote_count.unwrap_or(0))); }
     if !genres.is_empty() { if !meta.is_empty() { meta.push_str("  ·  "); } meta.push_str(&genres.join(" · ")); }
     ui.set_detail_meta(meta.into());
     ui.set_detail_overview(d.overview.clone().into());
     ui.set_detail_tagline(d.tagline.clone().into());
     ui.set_detail_poster(poster_img);
+    match &d.logo_path {
+        Some(p) if !p.is_empty() => { ui.set_detail_logo(app.images.load(&img_url(p, "w500"))); ui.set_has_logo(true); }
+        _ => { ui.set_detail_logo(slint::Image::default()); ui.set_has_logo(false); }
+    }
     ui.set_detail_backdrop(backdrop_img);
     ui.set_is_tv(ty == "tv");
     ui.set_has_trailer(d.trailer_key.is_some());
@@ -1118,7 +1127,7 @@ fn apply_fallback_ratings(ui: &MainWindow, app: &Arc<App>, d: &Detail) {
         chips.push(RatingScore { label: "TMDB".into(), display: format!("{}%", (v * 10.0) as i32), votes: String::new(), icon: "tmdb".into(), accent: "#6dbb00".into(), url: format!("https://www.themoviedb.org/{}/{}", if d.media_type == "tv" { "tv" } else { "movie" }, d.id) });
     }
     if let Some(im) = &d.imdb_id {
-        chips.push(RatingScore { label: "IMDb".into(), display: String::new(), votes: im.clone(), icon: "imdb".into(), accent: "#8b93a7".into(), url: format!("https://www.imdb.com/title/{}", im) });
+        chips.push(RatingScore { label: "IMDb".into(), display: im.clone(), votes: String::new(), icon: "imdb".into(), accent: "#8b93a7".into(), url: format!("https://www.imdb.com/title/{}", im) });
     }
     app.inner.lock().unwrap().ratings = chips.clone();
     apply_ratings(ui, app, chips);
@@ -1149,7 +1158,7 @@ fn update_server_desc(ui: &MainWindow, app: &Arc<App>) {
     let list = servers_for(&d.media_type);
     let idx = ui.get_selected_server().max(0) as usize;
     if let Some(s) = list.get(idx) {
-        ui.set_server_desc(format!("{} · {} · {}{}", s.name, s.quality, s.description, if s.unreliable { " (unreliable — kept at the bottom)" } else { "" }).into());
+        ui.set_server_desc(format!("Server: {} · {} · {} — switch anytime inside the player", s.name, s.quality, s.description).into());
         ui.set_server_play_label(format!("▶ Play · {}", s.name).into());
     }
 }

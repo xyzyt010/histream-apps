@@ -296,16 +296,22 @@ private fun HomeScreen(api: HistreamApi, http: CookieHttp, addons: List<AddonSta
                     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF0D0D0D).copy(alpha = 0.92f), Color.Transparent))))
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.55f), MaterialTheme.colorScheme.background))))
                     Column(Modifier.align(Alignment.BottomStart).padding(24.dp).widthIn(max = 720.dp)) {
-                        Text("★ TRENDING · ${if (heroItems[pagerState.currentPage].mediaType == "tv") "SERIES" else "MOVIE"}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBBcff), letterSpacing = 2.sp)
+                        Text("TRENDING · ${if (heroItems[pagerState.currentPage].mediaType == "tv") "SERIES" else "MOVIE"}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBBcff), letterSpacing = 2.sp)
                         Text(
                             heroItems[pagerState.currentPage].title, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold,
                             lineHeight = 48.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.height(6.dp))
-                        Text(
-                            listOfNotNull(heroItems[pagerState.currentPage].year.takeIf { it.isNotEmpty() }, heroItems[pagerState.currentPage].rating?.let { "★ ${"%.1f".format(it)}" }).joinToString("  ·  "),
-                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (heroItems[pagerState.currentPage].year.isNotEmpty()) Text(heroItems[pagerState.currentPage].year, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            heroItems[pagerState.currentPage].rating?.let { r ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PlatformRatingIcon("tmdb", 17.dp)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("${(r * 10).toInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                         if (heroItems[pagerState.currentPage].overview.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
                             Text(heroItems[pagerState.currentPage].overview, fontSize = 14.sp, color = Color(0xFFD7D4EA), maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)

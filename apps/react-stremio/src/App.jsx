@@ -89,37 +89,43 @@ export default function App() {
   };
 
   return (
-    <>
-      <header className="topbar">
-        <a className="logo" href="#/">
+    <div className="shell">
+      <aside className="rail">
+        <a className="rail-logo" href="#/" title="Histream — Board">
           <span className="logo-tile"><svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z" /></svg></span>
-          <span className="word">HISTREAM</span>
         </a>
-        <nav className="nav">
-          <a className={navOn('board')} href="#/">BOARD</a>
-          <a className={navOn('discover')} href="#/discover?type=movie">DISCOVER</a>
-          <a className={navOn('library')} href="#/library">LIBRARY</a>
-          <a className={navOn('addons')} href="#/addons">ADDONS</a>
+        <nav className="rail-nav">
+          <a className={`rail-item${navOn('board')}`} href="#/"><span className="rail-ic">⌂</span><span className="rail-lb">Board</span></a>
+          <a className={`rail-item${navOn('discover')}`} href="#/discover?type=movie"><span className="rail-ic">◎</span><span className="rail-lb">Discover</span></a>
+          <a className={`rail-item${navOn('library')}`} href="#/library"><span className="rail-ic">▦</span><span className="rail-lb">Library</span></a>
+          <a className={`rail-item${navOn('addons')}`} href="#/addons"><span className="rail-ic">＋</span><span className="rail-lb">Addons</span></a>
         </nav>
-        <form className="searchbox" onSubmit={submitSearch}>
-          <span aria-hidden>🔍</span>
-          <input value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="Search movies & series…" aria-label="Search" />
-        </form>
-        <button className="backend-pill" title="Backend — click to open settings" onClick={() => { location.hash = '#/settings'; }}>{backendLabel}</button>
-        <button className="iconbtn" title="Settings" onClick={() => { location.hash = '#/settings'; }}>⚙</button>
-      </header>
-
-      <main className="page">{content}</main>
-
-      <footer>
-        <b>HISTREAM</b> · Stremio-style React edition · same library as histream.dpdns.org &amp; simplex.yellod.dpdns.org<br />
-        This app provides links to third-party services and your configured addons. It does not host any media files.
-      </footer>
-
+        <div className="rail-foot">
+          <button className="backend-pill" title="Backend — Settings" onClick={() => { location.hash = '#/settings'; }}>{backendLabel}</button>
+          <button className="iconbtn" title="Settings" onClick={() => { location.hash = '#/settings'; }}>⚙</button>
+        </div>
+      </aside>
+      <div className="content">
+        <header className="topbar">
+          <a className="logo mobile-only" href="#/">
+            <span className="logo-tile"><svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z" /></svg></span>
+            <span className="word">HISTREAM</span>
+          </a>
+          <form className="searchbox" onSubmit={submitSearch}>
+            <span aria-hidden>◎</span>
+            <input value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="Search movies & series…" aria-label="Search" />
+          </form>
+        </header>
+        <main className="page">{content}</main>
+        <footer>
+          <b>HISTREAM</b> · Stremio-style React edition · same library as histream.dpdns.org &amp; simplex.yellod.dpdns.org<br />
+          This app provides links to third-party services and your configured addons. It does not host any media files.
+        </footer>
+      </div>
       {playerSession ? (
         <Player session={playerSession} preferredServer={preferredServer} setPreferredServer={setPreferredServer}
           onClose={() => { setPlayerSession(null); setLibRefresh((v) => v + 1); }} />
       ) : null}
-    </>
+    </div>
   );
 }
