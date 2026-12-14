@@ -54,7 +54,8 @@
   },
   "homepage": "https://github.com/xyzyt010/histream-apps",
   "author": {
-    "name": "histream-apps contributors"
+    "name": "histream-apps contributors",
+    "email": "histream@proton.me"
   },
   "repository": {
     "type": "git",
