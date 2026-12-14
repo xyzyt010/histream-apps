@@ -66,11 +66,23 @@ function normalize(doc) {
 
 // Returns {ratings:[…]} or throws (no-key handled by caller via getMdblistKey()).
 export async function fetchRatings({ mediaType, tmdbId, imdbId }) {
-  const key = getMdblistKey();
-  if (!key) throw new Error('no-key');
   const kind = mediaType === 'tv' ? 'show' : 'movie';
   const ck = `${kind}:${imdbId || tmdbId}`;
   if (cache.has(ck)) return cache.get(ck);
+  // 1) Backend proxy first (keyless for users — server holds MDBLIST_API_KEY,
+  //    exactly like the TMDB proxy). Falls through when not configured.
+  try {
+    const qs = new URLSearchParams({ type: kind });
+    if (imdbId) qs.set('imdb', imdbId); else qs.set('tmdb', String(tmdbId));
+    const pres = await fetch(`${getBase()}/api/media/ratings?${qs}`);
+    if (pres.ok) {
+      const ratings = normalize(await pres.json());
+      if (ratings.length) { cache.set(ck, ratings); return ratings; }
+    }
+  } catch {}
+  // 2) Direct MDBList with the user's own key (Settings).
+  const key = getMdblistKey();
+  if (!key) throw new Error('no-key');
   const url = imdbId
     ? `https://api.mdblist.com/imdb/${kind}/${encodeURIComponent(imdbId)}?apikey=${encodeURIComponent(key)}`
     : `https://api.mdblist.com/tmdb/${kind}/${tmdbId}?apikey=${encodeURIComponent(key)}`;

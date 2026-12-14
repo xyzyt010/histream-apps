@@ -11,8 +11,14 @@ GET https://api.mdblist.com/tmdb/{movie|show}/{tmdbId}?apikey={KEY}   ← fallba
 
 - Auth: `?apikey=` (or `Authorization: Bearer`). Key is **per-user, stored locally**
   in each app's Settings (free at mdblist.com → Preferences → API; 1,000 req/day free tier).
-  Never commit a key to the repo. Production/public builds should proxy through the
-  histream backend with a developer key (MDBList usage rules for public apps).
+  Never commit a key to the repo.
+- **Preferred (keyless for users): the histream backend proxy** —
+  `GET {backend}/api/media/ratings?type=movie|show&imdb=tt…|tmdb=<id>` holds the key
+  server-side (`MDBLIST_API_KEY` in the server's `.env.local`, exactly like the TMDB
+  proxy key), caches 24h, and returns the same MDBList JSON. All three apps try the
+  proxy first and only use a locally-stored key if the proxy isn't configured
+  (503 → fall through). Backend endpoint: `media-streamer/src/app/api/media/ratings/route.js`;
+  set the env var and restart/redeploy the server to enable it.
 - Unknown id → `404 {"error":"Item not found"}` · bad key → `401`.
 - Response contains `ratings[]` of `{source, value, score, votes, url}`
   (`value` on the source's own scale, `score` normalised 0–100, `url` sometimes null).

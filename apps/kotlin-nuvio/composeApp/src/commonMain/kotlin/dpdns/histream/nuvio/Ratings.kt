@@ -40,26 +40,39 @@ fun compactVotes(v: Double?): String {
 }
 
 /**
- * MDBList: ONE call returns every agency's score for a title.
- *   GET api.mdblist.com/imdb/{movie|show}/{tt}?apikey=KEY
- *   GET api.mdblist.com/tmdb/{movie|show}/{id}?apikey=KEY   (fallback, no IMDb id)
- * Key is the user's own free key (mdblist.com → Preferences → API), stored locally.
+ * Ratings via MDBList — ONE call returns every agency's score.
+ * Order: (1) histream backend proxy /api/media/ratings (KEYLESS for users —
+ * the server holds MDBLIST_API_KEY, same pattern as the TMDB proxy);
+ * (2) direct api.mdblist.com with the user's own key from Settings.
  */
 suspend fun fetchRatings(
+    backend: String,
     http: CookieHttp, store: KeyValueStore,
     mediaType: String, tmdbId: Int, imdbId: String?,
 ): List<RatingScore> {
+    val kind = if (mediaType == "tv") "show" else "movie"
+    try {
+        val qs = if (!imdbId.isNullOrEmpty()) "type=$kind&imdb=${urlEnc(imdbId)}" else "type=$kind&tmdb=$tmdbId"
+        val resp = http.get("$backend/api/media/ratings?$qs")
+        if (resp.status in 200..299) {
+            val ratings = parseRatingsDoc(resp.text)
+            if (ratings.isNotEmpty()) return ratings
+        }
+    } catch (e: Exception) { }
     val key = store.get("mdblist_key")?.trim().orEmpty()
     require(key.isNotEmpty()) { "no-key" }
-    val kind = if (mediaType == "tv") "show" else "movie"
     val url = if (!imdbId.isNullOrEmpty())
         "https://api.mdblist.com/imdb/$kind/$imdbId?apikey=${urlEnc(key)}"
     else
         "https://api.mdblist.com/tmdb/$kind/$tmdbId?apikey=${urlEnc(key)}"
     val resp = http.get(url)
-    if (resp.status == 401) throw IllegalStateException("MDBList key rejected — check Settings.")
+    if (resp.status == 401) throw IllegalStateException("MDBList key rejected — check Profile.")
     if (resp.status !in 200..299) throw IllegalStateException("MDBList HTTP ${resp.status}")
-    val doc = Json.parseToJsonElement(resp.text).o() ?: throw IllegalStateException("MDBList: bad response")
+    return parseRatingsDoc(resp.text)
+}
+
+private fun parseRatingsDoc(text: String): List<RatingScore> {
+    val doc = Json.parseToJsonElement(text).o() ?: return emptyList()
     val out = mutableListOf<RatingScore>()
     fun push(source: String, value: JsonPrimitive?, score: JsonPrimitive?, votes: JsonPrimitive?, url: JsonPrimitive?) {
         val v = value?.doubleOrNull ?: return

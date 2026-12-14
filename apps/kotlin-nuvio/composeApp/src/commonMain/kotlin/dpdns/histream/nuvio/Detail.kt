@@ -169,7 +169,7 @@ fun DetailScreen(
                                 }
                             }
                         }
-                        RatingsPanel(http, store, type, d.id, d.imdbId, d.voteAverage)
+                        RatingsPanel(api.backend, http, store, type, d.id, d.imdbId, d.voteAverage)
                         if (d.tagline.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
                             Text("“${d.tagline}”", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = Color(0xFFCBBcff))

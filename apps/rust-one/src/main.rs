@@ -493,18 +493,7 @@ fn compact_votes(v: f64) -> String {
     if v >= 1e6 { f(v / 1e6, "M") } else if v >= 1e3 { f(v / 1e3, "K") } else { format!("{}", v as i64) }
 }
 
-fn fetch_ratings(api: &Api, media_type: &str, tmdb_id: i64, imdb_id: &Option<String>) -> Result<Vec<RatingScore>, String> {
-    let key = api.store.lock().unwrap().mdblist_key.clone();
-    if key.is_empty() { return Err("no-key".into()); }
-    let kind = if media_type == "tv" { "show" } else { "movie" };
-    let url = match imdb_id {
-        Some(im) if !im.is_empty() => format!("https://api.mdblist.com/imdb/{}/{}?apikey={}", kind, im, url_enc(&key)),
-        _ => format!("https://api.mdblist.com/tmdb/{}/{}?apikey={}", kind, tmdb_id, url_enc(&key)),
-    };
-    let (status, text) = api.request("GET", &url, None)?;
-    if status == 401 { return Err("MDBList key rejected — check Settings.".into()); }
-    if !(200..300).contains(&status) { return Err(format!("MDBList HTTP {}", status)); }
-    let doc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+fn parse_ratings_doc(doc: &Value) -> Vec<RatingScore> {
     let mut out: Vec<(usize, RatingScore)> = vec![];
     let mut push = |source: &str, value: Option<f64>, score: Option<f64>, votes: Option<f64>, url: Option<String>, out: &mut Vec<(usize, RatingScore)>| {
         let v = match value { Some(v) if v != 0.0 => v, _ => return };
@@ -535,7 +524,36 @@ fn fetch_ratings(api: &Api, media_type: &str, tmdb_id: i64, imdb_id: &Option<Str
         }
     }
     out.sort_by_key(|(o, _)| *o);
-    Ok(out.into_iter().map(|(_, r)| r).collect())
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
+fn fetch_ratings(api: &Api, media_type: &str, tmdb_id: i64, imdb_id: &Option<String>) -> Result<Vec<RatingScore>, String> {
+    let kind = if media_type == "tv" { "show" } else { "movie" };
+    // 1) Backend proxy first (keyless for users — server holds MDBLIST_API_KEY).
+    let qs = match imdb_id {
+        Some(im) if !im.is_empty() => format!("type={}&imdb={}", kind, url_enc(im)),
+        _ => format!("type={}&tmdb={}", kind, tmdb_id),
+    };
+    if let Ok((status, text)) = api.request("GET", &format!("{}/api/media/ratings?{}", api.backend(), qs), None) {
+        if (200..300).contains(&status) {
+            if let Ok(doc) = serde_json::from_str::<Value>(&text) {
+                let ratings = parse_ratings_doc(&doc);
+                if !ratings.is_empty() { return Ok(ratings); }
+            }
+        }
+    }
+    // 2) Direct MDBList with the user's own key (Settings).
+    let key = api.store.lock().unwrap().mdblist_key.clone();
+    if key.is_empty() { return Err("no-key".into()); }
+    let url = match imdb_id {
+        Some(im) if !im.is_empty() => format!("https://api.mdblist.com/imdb/{}/{}?apikey={}", kind, im, url_enc(&key)),
+        _ => format!("https://api.mdblist.com/tmdb/{}/{}?apikey={}", kind, tmdb_id, url_enc(&key)),
+    };
+    let (status, text) = api.request("GET", &url, None)?;
+    if status == 401 { return Err("MDBList key rejected — check Settings.".into()); }
+    if !(200..300).contains(&status) { return Err(format!("MDBList HTTP {}", status)); }
+    let doc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    Ok(parse_ratings_doc(&doc))
 }
 
 // ---------------- images ----------------

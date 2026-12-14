@@ -179,14 +179,14 @@ fun RatingChip(r: RatingScore) {
 
 /** MDBList ratings row for the detail screen (one aggregator call, official icons). */
 @Composable
-fun RatingsPanel(http: CookieHttp, store: KeyValueStore, mediaType: String, tmdbId: Int, imdbId: String?, tmdbRating: Double?) {
+fun RatingsPanel(backend: String, http: CookieHttp, store: KeyValueStore, mediaType: String, tmdbId: Int, imdbId: String?, tmdbRating: Double?) {
     var ratings by remember(mediaType, tmdbId) { mutableStateOf<List<RatingScore>?>(null) }
     var error by remember(mediaType, tmdbId) { mutableStateOf<String?>(null) }
     val hasKey = !store.get("mdblist_key").isNullOrBlank()
     LaunchedEffect(mediaType, tmdbId, imdbId, hasKey) {
         if (!hasKey) return@LaunchedEffect
         try {
-            ratings = fetchRatings(http, store, mediaType, tmdbId, imdbId)
+            ratings = fetchRatings(backend, http, store, mediaType, tmdbId, imdbId)
         } catch (e: Exception) {
             error = e.message
         }

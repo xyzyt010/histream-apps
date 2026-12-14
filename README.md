@@ -48,8 +48,10 @@ GET https://api.mdblist.com/imdb/{movie|show}/{tt…}?apikey=YOUR_KEY
 GET https://api.mdblist.com/tmdb/{movie|show}/{id}?apikey=YOUR_KEY   (fallback)
 ```
 
-Get a free key at [mdblist.com](https://mdblist.com) → Preferences → API and paste
-it in each app's Settings/Profile. It is stored only on your device. Without a key,
+Apps first try your backend's `/api/media/ratings` proxy (set `MDBLIST_API_KEY` in the
+server's `.env.local` — free key from mdblist.com → Preferences → API — and the apps
+need **no key at all**, exactly like the TMDB proxy). If the proxy isn't configured,
+paste a personal key in Settings instead; it's stored only on-device. Without either,
 detail pages show TMDB + IMDb chips (with icons) plus a hint. Poster cards always
 show only the TMDB score (one call per detail page — quota-friendly).
 

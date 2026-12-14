@@ -29,6 +29,13 @@ user setting (defaults above, custom URL allowed).
 
 Images: `https://image.tmdb.org/t/p/{w185\|w300\|w500\|w780\|w1280\|original}{poster_path}`
 
+## Ratings proxy (MDBList, keyless for clients)
+
+`GET {base}/api/media/ratings?type=movie|show&imdb=tt…` (or `tmdb=<id>`) — server-side
+MDBList proxy holding `MDBLIST_API_KEY` (free key from mdblist.com → Preferences → API),
+24h in-memory cache. Returns the MDBList document unchanged. 503 when the env key is unset
+(clients then fall back to a user-supplied key, then TMDB/IMDb chips).
+
 ### IMDb id resolution (for Stremio addons)
 Addon stream resources are keyed by IMDb `tt…` ids (Cinemeta, Torrentio, …).
 Resolution chain implemented in every app:
