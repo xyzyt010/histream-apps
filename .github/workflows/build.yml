@@ -189,7 +189,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 platforms;android-21 build-tools;35.0.0 ndk;27.0.12077973'
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build Android library
@@ -197,25 +197,31 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
           ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
-        run: cargo ndk -t aarch64-linux-android --platform 35 build --release
-      - name: Package APK (best effort)
-        continue-on-error: true
+        run: cargo ndk -t aarch64-linux-android -t x86_64-linux-android --platform 35 build --release
+      - name: Package APK
         working-directory: apps/rust-one
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: |
           set -e
-          mkdir -p pkg/lib/arm64-v8a res
+          mkdir -p pkg/lib/arm64-v8a pkg/lib/x86_64 res
           cp target/aarch64-linux-android/release/libhistream_one.so pkg/lib/arm64-v8a/
+          cp target/x86_64-linux-android/release/libhistream_one.so pkg/lib/x86_64/
+          mkdir -p res/drawable
+          cp android-res/drawable/ic_launcher.png res/drawable/
           cat > pkg/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dpdns.histream.one">
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="dpdns.histream.one"
+              android:versionCode="1"
+              android:versionName="1.0.0">
               <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-feature android:glEsVersion="0x00030000" android:required="false" />
-              <application android:label="Histream One" android:theme="@android:style/Theme.Material.NoActionBar">
-                  <activity android:name="android.app.NativeActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+              <application android:label="Histream One" android:icon="@drawable/ic_launcher" android:roundIcon="@drawable/ic_launcher"
+                  android:theme="@android:style/Theme.Material.NoActionBar" android:extractNativeLibs="true">
+                  <activity android:name="android.app.NativeActivity" android:label="Histream One" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -232,6 +238,10 @@ jobs:
           $BT/zipalign -p -f 4 pkg/app-unsigned.apk pkg/app-aligned.apk
           keytool -genkeypair -keystore pkg/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
           $BT/apksigner sign --ks pkg/debug.keystore --ks-pass pass:android --key-pass pass:android --out histream-one-android.apk pkg/app-aligned.apk
+          $BT/apksigner verify --verbose histream-one-android.apk
+          $BT/zipalign -c 4 histream-one-android.apk
+          $BT/aapt2 dump badging histream-one-android.apk | grep -E "package:|sdkVersion|targetSdkVersion|native-code|launchable-activity"
+          $BT/aapt2 dump badging histream-one-android.apk | grep -q "versionCode='1'" || { echo "versionCode missing in APK"; exit 1; }
           ls -lh histream-one-android.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -239,6 +249,7 @@ jobs:
           path: |
             apps/rust-one/histream-one-android.apk
             apps/rust-one/target/aarch64-linux-android/release/libhistream_one.so
+            apps/rust-one/target/x86_64-linux-android/release/libhistream_one.so
           if-no-files-found: warn
 
   release:
