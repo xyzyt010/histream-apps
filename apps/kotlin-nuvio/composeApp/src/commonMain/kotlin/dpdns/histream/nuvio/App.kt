@@ -78,6 +78,9 @@ fun SimplexNuvioApp() {
         var preferredServer by remember { mutableStateOf(store.get("preferred_server") ?: "vidy") }
         var dataTick by remember { mutableIntStateOf(0) }
         var watchlistKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var dockCollapsed by remember { mutableStateOf(initialOpen == "collapsed") }
+        val dockForced = remember { initialOpen == "collapsed" }
+        fun reportDock(scrolled: Boolean) { if (!dockForced) dockCollapsed = scrolled }
         val scope = rememberCoroutineScope()
 
         fun push(s: Screen) { backStack = backStack + s }
@@ -100,6 +103,15 @@ fun SimplexNuvioApp() {
                     parts[1].toIntOrNull()?.let { push(Screen.Detail(parts[0], it)) }
                 parts.size == 2 && parts[0] == "person" ->
                     parts[1].toIntOrNull()?.let { push(Screen.Person(it)) }
+                parts.size == 5 && parts[0] == "player" -> {
+                    val pid = parts[2].toIntOrNull()
+                    val ps = parts[3].toIntOrNull() ?: 1
+                    val pe = parts[4].toIntOrNull() ?: 1
+                    if (pid != null) {
+                        val srv = SERVERS.firstOrNull { it.key == preferredServer && it.key != "self-hosted" } ?: SERVERS.first()
+                        player = PlayerSession(MediaItem(pid, parts[1], ""), "", "embed", srv, null, ps, pe, false)
+                    }
+                }
                 parts[0] == "search" -> goRoot(Screen.Search)
                 parts[0] == "library" -> goRoot(Screen.Library)
                 parts[0] == "profile" -> goRoot(Screen.Profile)
@@ -141,10 +153,10 @@ fun SimplexNuvioApp() {
         }
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {
                     when (val scr = screen) {
-                        is Screen.Home -> HomeScreen(api, dataTick, actions)
+                        is Screen.Home -> HomeScreen(api, dataTick, actions) { reportDock(it) }
                         is Screen.Detail -> DetailScreen(
                             api, scr.type, scr.id,
                             inWatchlist = watchlistKeys.contains("${scr.id}:${scr.type}"),
@@ -153,6 +165,7 @@ fun SimplexNuvioApp() {
                             onOpenPerson = actions.openPerson,
                             onOpenGenre = actions.openGenre,
                             onPlay = { item, s, e, anime -> actions.playItem(item, s, e, anime) },
+                            onScrolled = { reportDock(it) },
                             onToggleWatchlist = { item ->
                                 val saved = watchlistKeys.contains("${item.id}:${item.mediaType}")
                                 scope.launch {
@@ -166,15 +179,16 @@ fun SimplexNuvioApp() {
                             onBack = ::pop,
                             onOpenItem = actions.openItem,
                             onPlay = { item, s, e, anime -> actions.playItem(item, s, e, anime) },
+                            onScrolled = { reportDock(it) },
                         )
-                        is Screen.Search -> SearchScreen(api, actions)
-                        is Screen.Library -> LibraryScreen(api, actions, dataTick)
-                        is Screen.GenreBrowse -> DiscoverScreen(api, scr.type, scr.genreId, scr.genreName, ::pop, actions)
-                        is Screen.Browse -> BrowseScreen(api, scr.title, scr.loader, scr.type, ::pop, actions)
-                        is Screen.Profile -> ProfileScreen(api, store, preferredServer, ::setPreferred) { dataTick++ }
+                        is Screen.Search -> SearchScreen(api, actions) { reportDock(it) }
+                        is Screen.Library -> LibraryScreen(api, actions, dataTick) { reportDock(it) }
+                        is Screen.GenreBrowse -> DiscoverScreen(api, scr.type, scr.genreId, scr.genreName, ::pop, actions) { reportDock(it) }
+                        is Screen.Browse -> BrowseScreen(api, scr.title, scr.loader, scr.type, ::pop, actions) { reportDock(it) }
+                        is Screen.Profile -> ProfileScreen(api, store, preferredServer, ::setPreferred, { dataTick++ }) { reportDock(it) }
                     }
                 }
-                BottomNav(screen) { target ->
+                BottomNav(screen, dockCollapsed) { target ->
                     goRoot(
                         when (target) {
                             Screen.Search -> Screen.Search
@@ -186,28 +200,51 @@ fun SimplexNuvioApp() {
                 }
             }
             player?.let { session ->
-                PlayerScreen(api, session, preferredServer, ::setPreferred) { player = null }
+                PlayerScreen(
+                    api, session, preferredServer, ::setPreferred,
+                    onOpenItem = { player = null; actions.openItem(it) },
+                    onOpenPerson = { player = null; push(Screen.Person(it)) },
+                ) { player = null }
             }
         }
     }
 }
 
-// ---- floating pill bottom nav (real Nuvio phone pattern) ----------------------
+// ---- floating pill bottom nav — morphs like real Nuvio ------------------------
+// At rest (top of page): wide pill, icons + labels, selected tab in a tall pill
+// (Profile shows an avatar circle). While scrolling down it shrinks to an
+// icons-only pill and labels fade out; scrolling back to top expands it again.
 @Composable
-private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
-    Box(Modifier.fillMaxWidth().background(Color.Transparent).padding(bottom = 18.dp, top = 6.dp), contentAlignment = Alignment.Center) {
+private fun BottomNav(current: Screen, collapsed: Boolean, onSelect: (Screen) -> Unit) {
+    val labelFraction by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (collapsed) 0f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(280),
+        label = "dockLabels",
+    )
+    val sideInset by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (collapsed) 74.dp else 14.dp,
+        animationSpec = androidx.compose.animation.core.tween(280),
+        label = "dockInset",
+    )
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp, top = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Surface(
             shape = RoundedCornerShape(50.dp),
-            color = Color(0xFF1C1C1E).copy(alpha = 0.92f),
+            color = Color(0xFF1C1C1E).copy(alpha = 0.94f),
             shadowElevation = 12.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-            modifier = Modifier.widthIn(max = 460.dp),
+            modifier = Modifier.padding(horizontal = sideInset).widthIn(max = 520.dp).fillMaxWidth(),
         ) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NavItem("Home", NavKind.Home, current is Screen.Home || current is Screen.Detail || current is Screen.Person || current is Screen.Browse || current is Screen.GenreBrowse) { onSelect(Screen.Home) }
-                NavItem("Search", NavKind.Search, current is Screen.Search) { onSelect(Screen.Search) }
-                NavItem("Library", NavKind.Library, current is Screen.Library) { onSelect(Screen.Library) }
-                NavItem("Profile", NavKind.Profile, current is Screen.Profile) { onSelect(Screen.Profile) }
+            Row(
+                Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                NavItem("Home", NavKind.Home, current is Screen.Home || current is Screen.Detail || current is Screen.Person || current is Screen.Browse || current is Screen.GenreBrowse, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Home) }
+                NavItem("Search", NavKind.Search, current is Screen.Search, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Search) }
+                NavItem("Library", NavKind.Library, current is Screen.Library, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Library) }
+                NavItem("Profile", NavKind.Profile, current is Screen.Profile, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Profile) }
             }
         }
     }
@@ -216,25 +253,41 @@ private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
 enum class NavKind { Home, Search, Library, Profile }
 
 @Composable
-private fun NavItem(label: String, kind: NavKind, selected: Boolean, onClick: () -> Unit) {
+private fun NavItem(label: String, kind: NavKind, selected: Boolean, labelFraction: Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = if (selected) Color.White else Color(0xFF969CA3)
+    val fraction = labelFraction.coerceIn(0f, 1f)
     Column(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(50.dp))
             .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 22.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NavIcon(kind, tint)
-        Spacer(Modifier.height(3.dp))
-        Text(label, fontSize = 11.sp, color = tint, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        if (kind == NavKind.Profile && selected) {
+            // Avatar circle (Nuvio shows the profile photo here when selected).
+            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFFF5F7F8)), contentAlignment = Alignment.Center) {
+                NavIcon(kind, Color(0xFF1C1C1E), iconSize = 20.dp)
+            }
+        } else {
+            NavIcon(kind, tint, iconSize = (24f + 4f * fraction).dp)
+        }
+        if (fraction > 0.05f) {
+            Box(Modifier.height((19f * fraction).dp), contentAlignment = Alignment.Center) {
+                Text(
+                    label, fontSize = 11.sp,
+                    color = tint.copy(alpha = fraction),
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun NavIcon(kind: NavKind, tint: Color) {
-    Canvas(Modifier.size(24.dp)) {
+private fun NavIcon(kind: NavKind, tint: Color, iconSize: androidx.compose.ui.unit.Dp = 24.dp) {
+    Canvas(Modifier.size(iconSize)) {
         val w = size.width; val h = size.height; val sw = 2.dp.toPx()
         when (kind) {
             NavKind.Home -> {
@@ -265,13 +318,15 @@ private fun NavIcon(kind: NavKind, tint: Color) {
 
 // ---- Home ---------------------------------------------------------------------
 @Composable
-private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions) {
+private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions, onScrolled: (Boolean) -> Unit) {
     var heroItems by remember(tick) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var heroMeta by remember(tick) { mutableStateOf<Map<String, HeroMeta>>(emptyMap()) }
     var rows by remember(tick) { mutableStateOf<List<Triple<String, String, List<MediaItem>>>>(emptyList()) }
     var continueItems by remember(tick) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var loading by remember(tick) { mutableStateOf(true) }
     var error by remember(tick) { mutableStateOf<String?>(null) }
+    val homeScroll = rememberScrollState()
+    ReportDockScroll(homeScroll, onScrolled)
 
     LaunchedEffect(tick) {
         loading = true; error = null
@@ -303,7 +358,7 @@ private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions) {
 
     if (loading) { LoadingBox("Loading your board…"); return }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(homeScroll)) {
         if (heroItems.isNotEmpty()) {
             val pagerState = rememberPagerState(pageCount = { heroItems.size })
             LaunchedEffect(heroItems.size) {
@@ -340,10 +395,10 @@ private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions) {
                         Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MetaText(if (current.mediaType == "tv") "Series" else "Movie")
-                            if (current.year.isNotBlank()) { MetaDot(); MetaText(current.year) }
-                            if (!meta?.duration.isNullOrBlank()) { MetaDot(); MetaText(meta!!.duration) }
-                            if (!meta?.cert.isNullOrBlank()) { MetaDot(); CertBadge(meta!!.cert) }
-                            MetaDot(); TmdbScore(current.rating)
+                            if (current.year.isNotBlank()) { MetaSep(); MetaText(current.year) }
+                            if (!meta?.duration.isNullOrBlank()) { MetaSep(); MetaText(meta!!.duration) }
+                            if (!meta?.cert.isNullOrBlank()) { MetaSep(); CertBadge(meta!!.cert) }
+                            MetaSep(); TmdbScore(current.rating)
                         }
                         Spacer(Modifier.height(16.dp))
                         if (isPhone) {
@@ -387,9 +442,11 @@ private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions) {
 
 // ---- Browse (view-all) ---------------------------------------------------------
 @Composable
-private fun BrowseScreen(api: HistreamApi, title: String, loader: String, type: String, onBack: () -> Unit, actions: NavActions) {
+private fun BrowseScreen(api: HistreamApi, title: String, loader: String, type: String, onBack: () -> Unit, actions: NavActions, onScrolled: (Boolean) -> Unit) {
     var items by remember(loader) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var loading by remember(loader) { mutableStateOf(true) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    ReportDockScrollGrid(gridState, onScrolled)
     LaunchedEffect(loader) {
         loading = true
         items = runCatching {
@@ -409,6 +466,7 @@ private fun BrowseScreen(api: HistreamApi, title: String, loader: String, type: 
         if (loading) LoadingBox()
         else if (items.isEmpty()) EmptyState("Nothing here", "Simplex returned no titles for this row.")
         else LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Adaptive(126.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

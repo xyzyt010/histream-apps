@@ -57,6 +57,20 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
 
 actual fun urlHost(url: String): String = Uri.parse(url).host ?: ""
 
+actual fun setPlayerFullscreen(active: Boolean) {
+    val activity = AndroidStoreHost.context as? android.app.Activity ?: return
+    activity.requestedOrientation = if (active) {
+        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    } else {
+        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    if (active) {
+        activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+        activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+}
+
 actual fun openExternal(url: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { AndroidStoreHost.context.startActivity(intent) }

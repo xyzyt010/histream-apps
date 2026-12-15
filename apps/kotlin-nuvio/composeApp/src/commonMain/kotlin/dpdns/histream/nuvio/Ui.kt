@@ -102,9 +102,10 @@ fun MetaText(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier = modifier, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.92f))
 }
 
+/** Straight pipe separator between meta items (suite rule — never dots). */
 @Composable
-fun MetaDot() {
-    Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.7f)))
+fun MetaSep() {
+    Text("|", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.55f))
 }
 
 @Composable
@@ -144,8 +145,8 @@ fun PosterCard(
         val sub = buildString {
             if (item.mediaType == "person") append("Person")
             else if (item.year.isNotEmpty()) append(item.year)
-            if (item.season != null) { if (isNotEmpty()) append(" · "); append("S${item.season} E${item.episode ?: 1}") }
-            if (item.character.isNotEmpty()) { if (isNotEmpty()) append(" · "); append(item.character) }
+            if (item.season != null) { if (isNotEmpty()) append(" | "); append("S${item.season} E${item.episode ?: 1}") }
+            if (item.character.isNotEmpty()) { if (isNotEmpty()) append(" | "); append(item.character) }
         }
         if (sub.isNotEmpty()) {
             Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,7 +181,7 @@ fun LandscapeCard(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (MediaIt
         Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
             Text(
                 (if (item.mediaType == "tv") "SERIES" else "MOVIE") +
-                    (if (item.season != null) " · S${item.season} E${item.episode ?: 1}" else ""),
+                    (if (item.season != null) " | S${item.season} E${item.episode ?: 1}" else ""),
                 fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f),
             )
             Text(item.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -349,6 +350,30 @@ fun fmtRuntime(min: Int?): String = when {
     min == null || min <= 0 -> ""
     min >= 60 -> "${min / 60}h ${min % 60}m"
     else -> "${min}m"
+}
+
+/** Reports scroll depth to the app shell so the Nuvio dock can morph (labels ⇄ icons-only). */
+@Composable
+fun ReportDockScroll(state: androidx.compose.foundation.ScrollState, onScrolled: (Boolean) -> Unit) {
+    LaunchedEffect(state) {
+        snapshotFlow { state.value }.collect { onScrolled(it > 60) }
+    }
+}
+
+@Composable
+fun ReportDockScrollList(state: androidx.compose.foundation.lazy.LazyListState, onScrolled: (Boolean) -> Unit) {
+    LaunchedEffect(state) {
+        snapshotFlow { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 60 }
+            .collect { onScrolled(it) }
+    }
+}
+
+@Composable
+fun ReportDockScrollGrid(state: androidx.compose.foundation.lazy.grid.LazyGridState, onScrolled: (Boolean) -> Unit) {
+    LaunchedEffect(state) {
+        snapshotFlow { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 60 }
+            .collect { onScrolled(it) }
+    }
 }
 
 fun fmtLeft(sec: Double?): String {

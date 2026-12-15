@@ -28,10 +28,13 @@ fun PersonScreen(
     onBack: () -> Unit,
     onOpenItem: (MediaItem) -> Unit,
     onPlay: (MediaItem, Int, Int, Boolean) -> Unit,
+    onScrolled: (Boolean) -> Unit = {},
 ) {
     var person by remember(personId) { mutableStateOf<PersonInfo?>(null) }
     var error by remember(personId) { mutableStateOf<String?>(null) }
     var bioExpanded by remember(personId) { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    ReportDockScrollList(listState, onScrolled)
 
     LaunchedEffect(personId) {
         try { person = api.person(personId) } catch (e: Exception) { error = e.message }
@@ -53,7 +56,7 @@ fun PersonScreen(
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item {
             Box(Modifier.fillMaxWidth()) {
                 Box(

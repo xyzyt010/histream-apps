@@ -20,14 +20,25 @@ import java.util.concurrent.atomic.AtomicBoolean
 actual fun PlatformWebPlayer(url: String, modifier: Modifier) {
     val state = remember { PlayerState() }
     SwingPanel(modifier = modifier, factory = {
-        val panel = JFXPanel()
-        if (!state.started.getAndSet(true)) {
-            Platform.runLater {
-                val webView = WebView()
-                webView.engine.load(url)
-                state.webViewRef = webView
-                panel.scene = Scene(webView)
+        val panel = javax.swing.JPanel(java.awt.BorderLayout())
+        try {
+            val jfx = JFXPanel()
+            panel.add(jfx, java.awt.BorderLayout.CENTER)
+            if (!state.started.getAndSet(true)) {
+                Platform.runLater {
+                    val webView = WebView()
+                    webView.engine.load(url)
+                    state.webViewRef = webView
+                    jfx.scene = Scene(webView)
+                }
             }
+        } catch (t: Throwable) {
+            // JavaFX toolkit unavailable (headless/no GTK): never crash composition.
+            val label = javax.swing.JLabel("Web player unavailable here — use “Open externally” below.", javax.swing.SwingConstants.CENTER)
+            label.foreground = java.awt.Color(0xCC, 0xCC, 0xCC)
+            label.background = java.awt.Color.BLACK
+            label.isOpaque = true
+            panel.add(label, java.awt.BorderLayout.CENTER)
         }
         panel
     })

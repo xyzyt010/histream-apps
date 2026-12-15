@@ -45,6 +45,9 @@ expect fun PlatformWebPlayer(url: String, modifier: Modifier = Modifier)
 /** Open a URL in the system browser / handler (external player, magnet:, source links). */
 expect fun openExternal(url: String)
 
+/** Fullscreen player: lock to landscape on Android while active, restore after. */
+expect fun setPlayerFullscreen(active: Boolean)
+
 /** Host part of an absolute URL (for per-host cookie jars). */
 expect fun urlHost(url: String): String
 

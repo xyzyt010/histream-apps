@@ -59,6 +59,10 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
 
 actual fun urlHost(url: String): String = runCatching { URI(url).host ?: "" }.getOrDefault("")
 
+actual fun setPlayerFullscreen(active: Boolean) {
+    // Desktop: the player surface already fills the window in fullscreen mode.
+}
+
 actual fun openExternal(url: String) {
     runCatching {
         if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().browse(URI(url))

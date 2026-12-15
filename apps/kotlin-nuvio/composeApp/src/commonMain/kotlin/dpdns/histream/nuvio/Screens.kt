@@ -28,10 +28,12 @@ import kotlinx.coroutines.launch
 
 // ---- Search -------------------------------------------------------------------
 @Composable
-fun SearchScreen(api: HistreamApi, actions: NavActions) {
+fun SearchScreen(api: HistreamApi, actions: NavActions, onScrolled: (Boolean) -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    ReportDockScrollGrid(gridState, onScrolled)
 
     LaunchedEffect(query) {
         val q = query.trim()
@@ -71,6 +73,7 @@ fun SearchScreen(api: HistreamApi, actions: NavActions) {
             val people = results.filter { it.mediaType == "person" }
             val titles = results.filter { it.mediaType != "person" }
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(126.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -102,10 +105,12 @@ fun SearchScreen(api: HistreamApi, actions: NavActions) {
 
 // ---- Library ------------------------------------------------------------------
 @Composable
-fun LibraryScreen(api: HistreamApi, actions: NavActions, tick: Int) {
+fun LibraryScreen(api: HistreamApi, actions: NavActions, tick: Int, onScrolled: (Boolean) -> Unit = {}) {
     var watchlist by remember(tick) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var history by remember(tick) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var loading by remember(tick) { mutableStateOf(true) }
+    val libScroll = rememberScrollState()
+    ReportDockScroll(libScroll, onScrolled)
 
     LaunchedEffect(tick) {
         loading = true
@@ -114,7 +119,7 @@ fun LibraryScreen(api: HistreamApi, actions: NavActions, tick: Int) {
         loading = false
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(libScroll).padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(14.dp))
         Text("Library", fontSize = 32.sp, fontWeight = FontWeight.Bold)
         if (loading) {
@@ -147,9 +152,11 @@ fun LibraryScreen(api: HistreamApi, actions: NavActions, tick: Int) {
 
 // ---- Discover (genre browse opened from detail genre chips) ------------------
 @Composable
-fun DiscoverScreen(api: HistreamApi, type: String, genreId: Int, genreName: String, onBack: () -> Unit, actions: NavActions) {
+fun DiscoverScreen(api: HistreamApi, type: String, genreId: Int, genreName: String, onBack: () -> Unit, actions: NavActions, onScrolled: (Boolean) -> Unit = {}) {
     var items by remember(type, genreId) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var loading by remember(type, genreId) { mutableStateOf(true) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    ReportDockScrollGrid(gridState, onScrolled)
     LaunchedEffect(type, genreId) {
         loading = true
         items = runCatching {
@@ -163,6 +170,7 @@ fun DiscoverScreen(api: HistreamApi, type: String, genreId: Int, genreName: Stri
         if (loading) LoadingBox()
         else if (items.isEmpty()) EmptyState("No titles", "No $genreName titles came back from Simplex.")
         else LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Adaptive(126.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -184,6 +192,7 @@ fun ProfileScreen(
     preferredServer: String,
     onPreferredServer: (String) -> Unit,
     onDataChanged: () -> Unit,
+    onScrolled: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var username by remember { mutableStateOf<String?>(null) }
@@ -203,8 +212,10 @@ fun ProfileScreen(
     LaunchedEffect(Unit) { refreshMe() }
 
     val currentServer = SERVERS.firstOrNull { it.key == preferredServer } ?: SERVERS.first()
+    val profileScroll = rememberScrollState()
+    ReportDockScroll(profileScroll, onScrolled)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(profileScroll).padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(14.dp))
         Text("Profile", fontSize = 32.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
@@ -285,7 +296,7 @@ fun ProfileScreen(
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Preferred server", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("${currentServer.name} · ${currentServer.quality}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${currentServer.name} | ${currentServer.quality}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Change", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

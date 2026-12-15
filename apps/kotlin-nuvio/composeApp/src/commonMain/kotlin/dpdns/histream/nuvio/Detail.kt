@@ -38,6 +38,7 @@ fun DetailScreen(
     onOpenGenre: (String, Int, String) -> Unit,
     onPlay: (MediaItem, Int, Int, Boolean) -> Unit,
     onToggleWatchlist: (MediaItem) -> Unit,
+    onScrolled: (Boolean) -> Unit = {},
 ) {
     var detail by remember(type, id) { mutableStateOf<DetailInfo?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
@@ -45,6 +46,8 @@ fun DetailScreen(
     var selectedSeason by remember(type, id) { mutableIntStateOf(1) }
     var collectionParts by remember(type, id) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var overviewExpanded by remember(type, id) { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    ReportDockScrollList(listState, onScrolled)
 
     LaunchedEffect(type, id) {
         try {
@@ -86,7 +89,7 @@ fun DetailScreen(
     val item = MediaItem(d.id, d.mediaType, d.title, d.posterPath, d.backdropPath, d.year, d.voteAverage, d.overview)
     val firstSeason = d.seasons.firstOrNull() ?: 1
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item {
             // ---- Hero: tall backdrop, centred TMDB logo, genres line (Nuvio detail hero) ----
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -116,7 +119,7 @@ fun DetailScreen(
                         if (d.genres.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                d.genres.take(3).joinToString("  •  ") { it.name },
+                                d.genres.take(3).joinToString("  |  ") { it.name },
                                 fontSize = 14.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1,
                             )
                         }
@@ -286,11 +289,11 @@ private fun FlowRowMeta(d: DetailInfo) {
                 d.runtime != null && d.runtime > 0 -> fmtRuntime(d.runtime)
                 else -> ""
             }
-            if (dur.isNotBlank()) { MetaDot(); MetaText(dur) }
+            if (dur.isNotBlank()) { MetaSep(); MetaText(dur) }
         } else if (d.runtime != null && d.runtime > 0) {
-            MetaDot(); MetaText(fmtRuntime(d.runtime))
+            MetaSep(); MetaText(fmtRuntime(d.runtime))
         }
-        if (d.certification.isNotBlank()) { MetaDot(); CertBadge(d.certification) }
+        if (d.certification.isNotBlank()) { MetaSep(); CertBadge(d.certification) }
         Spacer(Modifier.weight(1f))
         TmdbScore(d.voteAverage)
     }
@@ -320,7 +323,7 @@ private fun EpisodeRow(ep: Episode, onPlay: () -> Unit) {
                 ep.airDate.takeIf { it.isNotBlank() },
                 ep.runtime?.let { fmtRuntime(it) },
                 ep.voteAverage?.let { fmtScore(it) },
-            ).joinToString(" · ")
+            ).joinToString(" | ")
             if (bits.isNotBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Text(bits, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
