@@ -1,81 +1,60 @@
-# Shared backend contract — histream / simplex
+# Simplex Backend Contract (Single Source of Truth)
 
-Both live front-ends are served by the same Next.js app (`media-streamer`):
+All apps in this suite talk **exclusively** to the **Simplex** backend:
 
-|                 | histream (primary)                          | simplex (alt)                              |
-|-----------------|---------------------------------------------|--------------------------------------------|
-| Base URL        | `https://histream.dpdns.org`                | `https://simplex.yellod.dpdns.org`         |
-| Stack           | Next.js 16, `/api/tmdb` proxy + media APIs  | Vite SPA calling the same relative APIs    |
+- **Base URL:** `https://simplex.yellod.dpdns.org`
+- **No secondary backends, no third-party metadata/addon scraping, no external ratings keys.**
 
-All three native apps in this repo talk to the same contract. Base URL is a
-user setting (defaults above, custom URL allowed).
+## TMDB Proxy (`/api/tmdb`)
 
-## TMDB proxy
-
-`GET {base}/api/tmdb?action=<action>&…` (JSON, TMDB v3 shapes pass through)
+`GET https://simplex.yellod.dpdns.org/api/tmdb?action=<action>&...`
 
 | action | params | notes |
 |---|---|---|
-| `trending` | `type=all\|movie\|tv` | |
-| `popular` / `top_rated` | `type`, `page` | |
+| `trending` | `type=all\|movie\|tv`, `timeWindow=day\|week` | |
+| `popular` / `top_rated` | `type=movie\|tv`, `page` | |
 | `now_playing` / `on_the_air` | `page` | |
-| `movie_detail` | `id` | includes top-level `imdb_id`, `credits,videos,similar,recommendations` |
-| `tv_detail` | `id` | `seasons[]` present; **no `imdb_id`** (TMDB needs `external_ids`) |
-| `tv_season` | `tvId`, `season` | episode list |
-| `search` | `q`, `page` | multi search |
-| `discover_movies` / `discover_tv` | `genre` (optional id) | |
+| `movie_detail` | `id`, optional `compact=hero` | Includes `images.logos`, `credits`, `videos`, `similar`, `recommendations`, `belongs_to_collection`, `release_dates` |
+| `tv_detail` | `id`, optional `compact=hero` | Includes `images.logos`, `credits`, `videos`, `similar`, `recommendations`, `created_by`, `seasons`, `content_ratings` |
+| `tv_season` | `tvId`, `season` | Episodes with `still_path`, `air_date`, `runtime`, `overview` |
+| `collection` | `id` | Franchise `parts[]` |
+| `person_detail` | `id` | Biography, facts, `combined_credits.cast` |
+| `discover_movies` / `discover_tv` | `with_genres` (or `genre`), `sort_by`, `page`, `vote_count.gte` | |
 | `genres` | `type=movie\|tv` | |
-| `collection` | `id` | |
+| `certifications` | `items=movie:id,tv:id` | Batch age ratings |
 
-Images: `https://image.tmdb.org/t/p/{w185\|w300\|w500\|w780\|w1280\|original}{poster_path}`
+Images: `https://image.tmdb.org/t/p/{w185|w300|w500|w780|w1280|original}{path}`
 
-## Ratings proxy (MDBList, keyless for clients)
+## Smart Search (`/api/media/search`)
 
-`GET {base}/api/media/ratings?type=movie|show&imdb=tt…` (or `tmdb=<id>`) — server-side
-MDBList proxy holding `MDBLIST_API_KEY` (free key from mdblist.com → Preferences → API),
-24h in-memory cache. Returns the MDBList document unchanged. 503 when the env key is unset
-(clients then fall back to a user-supplied key, then TMDB/IMDb chips).
+- `GET /api/media/search?q=<query>&fast=1` — fast instant preview suggestions (movies, TV, artists/people)
+- `GET /api/media/search?q=<query>` — full search including spelling variants, people, and collection expansion
 
-### IMDb id resolution (for Stremio addons)
-Addon stream resources are keyed by IMDb `tt…` ids (Cinemeta, Torrentio, …).
-Resolution chain implemented in every app:
-1. If the addon manifest `idPrefixes` contains `tmdb:`, send `tmdb:{tmdbId}` (TV: `tmdb:{id}:{s}:{e}`).
-2. Else if `imdb_id` is known (movies always; TV when the server adds `external_ids`), send it.
-3. Else ask Cinemeta's search catalog (`/catalog/series/{id}/search={title}.json`) and match year → `tt…`.
-Optional server patch (one line in `src/lib/tmdb.js`): add `external_ids` to the
-`tv_detail` append list → then `external_ids.imdb_id` is available directly.
+## Servers & Playback (`shared-spec/servers.json`)
 
-## Embed servers (server dropdown)
+Generated from Simplex (`media-streamer-dev/src/lib/embedServers.js` & `animeServers.js`), 43 servers total:
+- **Embed servers** (ranked by priority: `vidy`, `vidlove`, `vidrift`, `vidstuck`, `vidbolt`, `cinezo`, `vixsrc`, `vidfast`, `screenscape`, `cinesrc`, `2embed`, `vidsrc`, `videasy`, `bingr`, `filmu`, `vidnest`, `vidking`, `vidup`, `peachify`, `111movies`, ...)
+- **Anime servers** (prioritized automatically for Japanese Animation): `/api/anime/embed/<key>?type=...&id=...&season=...&episode=...&title=...&year=...`
+- **EncDec servers** (`onetouchtv`): `/api/media/encdec/<site>?type=...`
+- **Self-hosted**:
+  - `My Server 2`: `https://myserver2.yellod.dpdns.org/embed?...`
+  - `My Server`: `GET /api/media/check?title=...&tmdbId=...&type=...` -> `GET /api/media/stream/{movies|tv}/{relativePath}` (HTTP 206 Range streaming)
+- **Iframe allow policy:** `autoplay; fullscreen *; picture-in-picture *; encrypted-media *; clipboard-write *`
 
-`servers.json` in this directory is generated from `src/lib/embedServers.js`
-(priority order, URL templates with `{tmdbId} {season} {episode} {title} {year} {slug}`),
-plus a virtual **My Server** (self-hosted) entry. Iframe embeds must use
-`allow="autoplay; fullscreen *; picture-in-picture *; encrypted-media *; clipboard-write *"`
-(the `*` after `fullscreen` is load-bearing — see the source file).
-`encdec` servers resolve through `{base}/api/media/encdec/{key}?type=…&id=…&title=…&year=…`.
+Server selection **always** lives inside the Player — never on Detail pages.
 
-## Self-hosted direct play
+## Live TV (`/api/live`)
 
-`GET {base}/api/media/stream/{movies|tv|downloads}/{relativePath}` — range-request
-file streaming (206). Library scan/check: `/api/media/library`, `/api/media/check`.
+- `GET /api/live/meta` — categories & countries
+- `GET /api/live/channels?category=...&country=...&source=...&q=...&page=...&limit=36` — live IPTV HLS & YouTube Live channels
 
-## Personal data (cookie-scoped, guest-first)
+## Personal Data (Cookie-Scoped `sv_guest` / `sv_token`)
 
-`sv_guest` / `sv_token` cookies; native apps persist cookies per backend host.
-
-| endpoint | use |
+| Endpoint | Notes |
 |---|---|
-| `GET/POST /api/auth/me`, `login`, `register`, `preferences` | account (histream + simplex share accounts) |
-| `GET/POST/DELETE /api/media/history` | continue watching (`tmdbId, mediaType, title, posterPath, progress, duration, season, episode`) |
-| `GET/POST/DELETE /api/media/watchlist` | watchlist |
-| `GET /api/media/torrents`, `download-status` | downloads page data |
-
-## Stremio addons
-
-Standard addon protocol (see `research/addon-protocol.md`): paste any
-`…/manifest.json` URL. Default-installed: **Cinemeta**
-(`https://v3-cinemeta.strem.io/manifest.json`). Catalogs become home-board rows;
-`stream` resources are merged into the Streams section next to the embed-server
-dropdown. Streams with a `url` get **Direct Play** (native player); `infoHash`
-streams are shown with torrent badges (played via external player / webtorrent
-where the addon itself provides a playable URL).
+| `GET /api/auth/me` | Current user (`401` when guest) |
+| `POST /api/auth/login` / `register` / `logout` | Shared Simplex account |
+| `GET/POST /api/auth/preferences` | User preferences sync |
+| `GET/POST/DELETE /api/media/history` | Continue Watching (`DELETE` uses `?tmdbId=&mediaType=&season=&episode=`) |
+| `GET /api/media/history/full` | Full watch history |
+| `GET/POST/DELETE /api/media/watchlist` | Saved library (`DELETE` uses `?tmdbId=&mediaType=`) |

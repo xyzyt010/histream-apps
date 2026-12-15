@@ -4,12 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,358 +18,338 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
-
-@Composable
-fun ServerDropdown(servers: List<EmbedServer>, selected: EmbedServer, onSelect: (EmbedServer) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedButton(
-            onClick = { expanded = true }, shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            Text(
-                "${if (selected.unreliable) "⚠ " else ""}${selected.name} · ${selected.quality}",
-                fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f),
-            )
-            Text("▾", fontSize = 18.sp)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            servers.forEach { s ->
-                DropdownMenuItem(
-                    text = { Text("${if (s.unreliable) "⚠ " else ""}${s.name} · ${s.quality}") },
-                    onClick = { onSelect(s); expanded = false },
-                )
-            }
-        }
-    }
-}
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 
 @Composable
 fun DetailScreen(
     api: HistreamApi,
-    http: CookieHttp,
-    store: KeyValueStore,
-    addons: List<AddonState>,
     type: String,
     id: Int,
-    preferredServer: String,
-    setPreferredServer: (String) -> Unit,
-    actions: NavActions,
     inWatchlist: Boolean,
-    onWatchlistChanged: () -> Unit,
+    onBack: () -> Unit,
+    onOpenItem: (MediaItem) -> Unit,
+    onOpenPerson: (Int) -> Unit,
+    onOpenGenre: (String, Int, String) -> Unit,
+    onPlay: (MediaItem, Int, Int, Boolean) -> Unit,
+    onToggleWatchlist: (MediaItem) -> Unit,
 ) {
     var detail by remember(type, id) { mutableStateOf<DetailInfo?>(null) }
     var error by remember(type, id) { mutableStateOf<String?>(null) }
-    var seasonN by remember(type, id) { mutableIntStateOf(1) }
-    var episodeN by remember(type, id) { mutableIntStateOf(1) }
     var episodes by remember(type, id) { mutableStateOf<List<Episode>>(emptyList()) }
-    var serverKey by remember(type, id) { mutableStateOf(preferredServer) }
-    var selfHosted by remember(type, id) { mutableStateOf<SelfHosted?>(null) }
-    var streams by remember(type, id) { mutableStateOf<List<AddonStream>>(emptyList()) }
-    var streamsLoading by remember(type, id) { mutableStateOf(false) }
-    var streamsDone by remember(type, id) { mutableStateOf(false) }
-    var addonFilter by remember(type, id) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    var selectedSeason by remember(type, id) { mutableIntStateOf(1) }
+    var collectionParts by remember(type, id) { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var overviewExpanded by remember(type, id) { mutableStateOf(false) }
 
     LaunchedEffect(type, id) {
         try {
             val d = api.detail(type, id)
             detail = d
-            if (d.seasons.isNotEmpty()) seasonN = d.seasons.first()
-            val histItem = MediaItem(d.id, d.mediaType, d.title, d.posterPath, d.backdropPath, d.year, d.voteAverage, d.overview)
-            scope.launch { runCatching { api.postHistory(histItem.copy(progress = 5.0)) } }
-            if (d.title.isNotEmpty()) {
-                selfHosted = runCatching { api.checkSelfHosted(d.title, id, type) }.getOrNull()
-            }
-            // Addon streams (next to the server dropdown).
-            streamsLoading = true
-            val out = mutableListOf<AddonStream>()
-            for (a in addons.filter { it.enabled }) {
-                try {
-                    val m = fetchManifest(http, a.url)
-                    if (!manifestHasStream(m)) continue // e.g. Cinemeta: catalogs/meta only
-                    val item2 = MediaItem(d.id, d.mediaType, d.title, d.posterPath, d.backdropPath, d.year, d.voteAverage, d.overview)
-                    val rid = resolveAddonId(http, m, item2, d.imdbId) ?: continue
-                    val sid = if (type == "tv") "$rid:$seasonN:$episodeN" else rid
-                    out += addonStreams(http, a.url, if (type == "tv") "series" else "movie", sid, m.name.ifEmpty { a.url })
-                } catch (e: Exception) { }
-            }
-            streams = out
-            streamsLoading = false
-            streamsDone = true
+            if (d.seasons.isNotEmpty()) selectedSeason = d.seasons.first()
+            val jobs = mutableListOf<kotlinx.coroutines.Deferred<Unit>>()
+            // episodes + collection load alongside detail
         } catch (e: Exception) {
             error = e.message
         }
     }
-
-    LaunchedEffect(type, id, seasonN) {
-        if (type == "tv") {
-            episodes = runCatching { api.season(id, seasonN) }.getOrDefault(emptyList())
+    val d = detail
+    LaunchedEffect(d?.id, selectedSeason) {
+        if (d != null && d.mediaType == "tv" && d.seasons.isNotEmpty()) {
+            episodes = runCatching { api.season(d.id, selectedSeason) }.getOrDefault(emptyList())
         }
     }
+    LaunchedEffect(d?.collectionId) {
+        val cid = d?.collectionId ?: return@LaunchedEffect
+        collectionParts = runCatching { api.collection(cid) }.getOrDefault(emptyList())
+    }
 
-    val d = detail
-    if (error != null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Couldn’t load this title: $error", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(24.dp))
+    if (error != null && d == null) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BackRow("Details", onBack)
+            EmptyState("Couldn’t load this title", error ?: "Unknown error")
         }
         return
     }
-    if (d == null) { LoadingBox("Loading details…"); return }
+    if (d == null) {
+        Column(Modifier.fillMaxSize()) {
+            BackRow("Details", onBack)
+            LoadingBox("Loading details…")
+        }
+        return
+    }
 
-    val server = SERVERS.firstOrNull { it.key == serverKey } ?: SERVERS.first { it.key == "videasy" }
     val item = MediaItem(d.id, d.mediaType, d.title, d.posterPath, d.backdropPath, d.year, d.voteAverage, d.overview)
-    val shownStreams = if (addonFilter == null) streams else streams.filter { it.addonName == addonFilter }
-    val addonNames = streams.map { it.addonName }.distinct()
+    val firstSeason = d.seasons.firstOrNull() ?: 1
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        // ---- hero -------------------------------------------------------------
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val screenW = maxWidth
-            val heroH = (maxWidth * 1.05f).coerceIn(420.dp, 600.dp)
-            Box(Modifier.fillMaxWidth().height(heroH)) {
-                AsyncImage(imgUrl(d.backdropPath, "w1280"), Modifier.fillMaxSize(), ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF0D0D0D).copy(alpha = 0.94f), Color.Transparent))))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.45f), MaterialTheme.colorScheme.background))))
-                Row(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    if (screenW > 560.dp && d.posterPath != null) {
-                        AsyncImage(
-                            imgUrl(d.posterPath, "w500"),
-                            Modifier.width(170.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            // ---- Hero: tall backdrop, centred TMDB logo, genres line (Nuvio detail hero) ----
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val heroH = if (maxWidth > 840.dp) 380.dp else (maxWidth * 1.33f).coerceIn(420.dp, 760.dp)
+                Box(Modifier.fillMaxWidth().height(heroH)) {
+                    AsyncImage(imgUrl(d.backdropPath ?: d.posterPath, "w1280"), Modifier.fillMaxSize(), ContentScale.Crop)
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.14f), Color(0xFF0D0D0D).copy(alpha = 0.62f), MaterialTheme.colorScheme.background),
+                                startY = 0f, endY = Float.POSITIVE_INFINITY,
+                            )
                         )
-                    }
-                    Column(Modifier.weight(1f).widthIn(max = 760.dp)) {
-                        Text(
-                            "${if (type == "tv") "SERIES" else "MOVIE"} · TMDB ${d.id}${d.imdbId?.let { " · $it" } ?: ""}",
-                            fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBBcff), letterSpacing = 2.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        if (d.logoPath != null) {
-                            AsyncImage(imgUrl(d.logoPath, "w500"), Modifier.height(78.dp).widthIn(max = 430.dp), contentScale = ContentScale.Fit)
-                        } else {
-                            Text(d.title, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 46.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                            if (d.year.isNotEmpty()) Text(d.year, fontWeight = FontWeight.SemiBold)
-                            d.runtime?.let { if (it > 0) Text(fmtRuntime(it)) }
-                            d.voteAverage?.let {
-                                Surface(shape = RoundedCornerShape(6.dp), color = Color.White.copy(alpha = 0.12f)) {
-                                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        PlatformRatingIcon("tmdb", 16.dp)
-                                        Spacer(Modifier.width(5.dp))
-                                        Text("${(it * 10).toInt()}% (${d.voteCount ?: 0} votes)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                            d.genres.take(4).forEach { g ->
-                                Surface(shape = RoundedCornerShape(6.dp), color = Color.White.copy(alpha = 0.12f)) {
-                                    Text(g, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                                }
-                            }
-                        }
-                        RatingsPanel(api.backend, http, store, type, d.id, d.imdbId, d.voteAverage)
-                        if (d.tagline.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text("“${d.tagline}”", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = Color(0xFFCBBcff))
-                        }
-                        if (d.overview.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(d.overview, fontSize = 15.sp, lineHeight = 22.sp, color = Color(0xFFD9D6EC), maxLines = 5, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.height(18.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PlayPill("Play · ${server.name}") {
-                                setPreferredServer(serverKey)
-                                if (server.key == "self-hosted" && selfHosted != null) {
-                                    actions.playDirect(selfHosted!!.streamUrl, selfHosted!!.fileName, item)
-                                } else {
-                                    actions.playWithServer(item, server, seasonN, episodeN)
-                                }
-                            }
-                            // save / library circle
-                            Box(
-                                Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-                                    .clickable {
-                                        scope.launch {
-                                            runCatching { api.setWatchlist(item, inWatchlist) }
-                                            onWatchlistChanged()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(if (inWatchlist) "✓" else "+", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            }
-                            d.trailerKey?.let { key ->
-                                GhostPill("Trailer") { openExternal("https://www.youtube.com/watch?v=$key") }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---- episodes -----------------------------------------------------------
-        if (type == "tv") {
-            Text("Episodes", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 24.dp, top = 26.dp, bottom = 4.dp))
-            Text("Pick season & episode — servers and addons follow.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp))
-            Spacer(Modifier.height(12.dp))
-            var seasonExpanded by remember { mutableStateOf(false) }
-            Box(Modifier.padding(horizontal = 24.dp)) {
-                OutlinedButton(onClick = { seasonExpanded = true }, shape = RoundedCornerShape(10.dp)) {
-                    Text("Season $seasonN ▾", fontWeight = FontWeight.Bold)
-                }
-                DropdownMenu(expanded = seasonExpanded, onDismissRequest = { seasonExpanded = false }) {
-                    d.seasons.forEach { sNum ->
-                        DropdownMenuItem(text = { Text("Season $sNum") }, onClick = { seasonN = sNum; episodeN = 1; seasonExpanded = false })
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(episodes) { ep ->
-                    val selected = ep.number == episodeN
+                    )
+                    // back button
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { episodeN = ep.number },
+                        shape = CircleShape, color = Color.Black.copy(alpha = 0.45f),
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp).size(40.dp).clickable { onBack() },
                     ) {
-                        Text(
-                            "E${ep.number}${if (ep.name.isNotEmpty()) " · ${ep.name.take(36)}" else ""}",
-                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) { BackChevron(Color.White) }
                     }
-                }
-            }
-            episodes.firstOrNull { it.number == episodeN }?.overview?.takeIf { it.isNotEmpty() }?.let { ov ->
-                Text(ov, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
-            }
-        }
-
-        // ---- streams (addon streams only; server choice lives in the player) -----
-        Text("Streams", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 24.dp, top = 30.dp))
-        Text("From your addons — tap a stream to play. Press Play above for embed servers; switch server anytime inside the player.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 2.dp))
-        if (selfHosted != null) {
-            Text("Also in your library: ${selfHosted!!.fileName}", fontSize = 13.sp, color = Color(0xFF9BE24A), modifier = Modifier.padding(start = 24.dp, top = 8.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-        Column(Modifier.padding(horizontal = 24.dp).widthIn(max = 920.dp)) {
-            if (addonNames.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChipPill("All addons", addonFilter == null) { addonFilter = null }
-                    }
-                    items(addonNames) { name ->
-                        FilterChipPill(name, addonFilter == name) { addonFilter = name }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-            when {
-                streamsLoading -> Text("Asking your addons for streams…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                shownStreams.isEmpty() -> Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("No addon streams", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "No enabled addon returned a stream for this title/episode. Cinemeta is a catalog/metadata addon (no streams) — install a stream addon in Profile (e.g. Torrentio or Comet). Press Play above — the player lets you switch embed servers anytime.",
-                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
-                        )
-                    }
-                }
-                else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    shownStreams.forEach { s -> StreamCard(s) { label ->
-                        when {
-                            s.url != null -> actions.playDirect(s.url, label, item)
-                            s.infoHash != null -> openExternal("magnet:?xt=urn:btih:${s.infoHash}")
-                            s.externalUrl != null -> openExternal(s.externalUrl)
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        LogoArtwork(d.logoPath, d.title, Modifier.widthIn(max = 560.dp).fillMaxWidth(0.62f), height = 80.dp)
+                        if (d.genres.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                d.genres.take(3).joinToString("  •  ") { it.name },
+                                fontSize = 14.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1,
+                            )
                         }
-                    } }
-                }
-            }
-        }
-
-        // ---- cast -----------------------------------------------------------------
-        if (d.cast.isNotEmpty()) {
-            Text("Cast", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 24.dp, top = 32.dp, bottom = 10.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(d.cast) { c ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
-                        AsyncImage(imgUrl(c.profilePath, "w185"), Modifier.size(86.dp).clip(CircleShape))
-                        Spacer(Modifier.height(8.dp))
-                        Text(c.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(c.character, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
             }
         }
-        Spacer(Modifier.height(110.dp))
-    }
-}
 
-@Composable
-private fun FilterChipPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) Color.White else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.clickable { onClick() },
-    ) {
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
-    }
-}
-
-@Composable
-private fun StreamCard(s: AddonStream, onPlay: (String) -> Unit) {
-    val label = listOf(s.name, s.title).filter { it.isNotEmpty() }.joinToString("\n")
-    Surface(
-        shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = 0.05f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth().clickable { onPlay(label.ifEmpty { s.addonName }) },
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF7B5BF5).copy(alpha = 0.35f)),
-                contentAlignment = Alignment.Center,
+        item {
+            // ---- Actions: full-width inverted Play pill + circular secondary actions ----
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(when { s.infoHash != null -> "🧲"; s.externalUrl != null -> "↗"; else -> "▶" }, fontSize = 18.sp)
+                PlayPill(if (d.mediaType == "tv") "Play S$firstSeason E1" else "Play", Modifier.weight(1f)) {
+                    onPlay(item, firstSeason, 1, d.isAnime)
+                }
+                CircleAction(if (inWatchlist) "✓" else "+", inWatchlist) { onToggleWatchlist(item) }
+                if (!d.trailerKey.isNullOrBlank()) {
+                    CircleAction("▶", false) { openExternal("https://www.youtube.com/watch?v=${d.trailerKey}") }
+                }
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(label.ifEmpty { s.addonName }, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 19.sp)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    buildString {
-                        append(s.addonName)
-                        if (s.description.isNotEmpty()) append(" · ${s.description}")
-                        if (s.infoHash != null) append(" · torrent — tap opens magnet")
-                        if (s.externalUrl != null) append(" · external service")
-                    },
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp,
+        }
+
+        item {
+            // ---- Overview meta ----
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                FlowRowMeta(d)
+                if (d.tagline.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("“${d.tagline}”", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (d.overview.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        d.overview, fontSize = 14.sp, lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
+                        maxLines = if (overviewExpanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { overviewExpanded = !overviewExpanded },
+                    )
+                    if (!overviewExpanded) {
+                        Text("Read more", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { overviewExpanded = true }.padding(top = 4.dp))
+                    }
+                }
+                if (d.genres.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(d.genres) { g -> GenreChip(g.name) { onOpenGenre(d.mediaType, g.id, g.name) } }
+                    }
+                }
+                val directorLine = when {
+                    d.director.isNotBlank() -> "Director" to d.director
+                    d.creators.isNotEmpty() -> "Created by" to d.creators.joinToString(", ")
+                    else -> null
+                }
+                if (directorLine != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Row {
+                        Text(directorLine.first, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
+                        Text(directorLine.second, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (d.mediaType == "tv" && d.seasons.isNotEmpty()) {
+            item {
+                SectionHeader("Episodes")
+                if (d.seasons.size > 1) {
+                    LazyRow(
+                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(d.seasons) { s ->
+                            val sel = s == selectedSeason
+                            Surface(
+                                shape = PillShape,
+                                color = if (sel) Color(0xFFF5F7F8) else MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.clickable { selectedSeason = s },
+                            ) {
+                                Text("Season $s", Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                    color = if (sel) Color.Black else MaterialTheme.colorScheme.onBackground)
+                            }
+                        }
+                    }
+                }
+            }
+            if (episodes.isEmpty()) {
+                item { LoadingBox("Loading episodes…") }
+            } else {
+                items(episodes, key = { it.number }) { ep ->
+                    EpisodeRow(ep) { onPlay(item, selectedSeason, ep.number, d.isAnime) }
+                }
+            }
+        }
+
+        if (d.cast.isNotEmpty()) {
+            item { SectionHeader("Cast") }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(d.cast) { c -> CastCard(c, onOpen = { onOpenPerson(c.id) }) }
+                }
+            }
+        }
+
+        if (collectionParts.isNotEmpty()) {
+            item {
+                SectionRow(
+                    title = d.collectionName.ifBlank { "Collection" },
+                    items = collectionParts.filter { it.id != d.id },
+                    onOpen = onOpenItem,
+                    onPlay = { onPlay(it, 1, 1, false) },
                 )
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(shape = RoundedCornerShape(6.dp), color = if (s.url != null) Color(0xFF6DBB00).copy(alpha = 0.22f) else Color(0xFF7B5BF5).copy(alpha = 0.28f)) {
-                    Text(qualityOf(s), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (s.url != null) Color(0xFFB9EC8A) else Color(0xFFD6CCFF), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        }
+
+        if (d.similar.isNotEmpty()) {
+            item {
+                SectionRow(
+                    title = "More Like This",
+                    items = d.similar,
+                    onOpen = onOpenItem,
+                    onPlay = { onPlay(it, it.season ?: 1, it.episode ?: 1, false) },
+                )
+            }
+        }
+
+        item {
+            // ---- Details facts ----
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                SectionHeader("Details")
+                val facts = mutableListOf<Pair<String, String>>()
+                if (d.mediaType == "tv") {
+                    if (d.numberOfSeasons > 0) facts += "Seasons" to d.numberOfSeasons.toString()
+                    if (d.numberOfEpisodes > 0) facts += "Episodes" to d.numberOfEpisodes.toString()
                 }
-                if (s.url != null) {
-                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFF5A623).copy(alpha = 0.20f)) {
-                        Text("Direct Play", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFD28A), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                if (d.runtime != null && d.runtime > 0 && d.mediaType == "movie") facts += "Runtime" to fmtRuntime(d.runtime)
+                if (d.originalLanguage.isNotBlank()) facts += "Original language" to d.originalLanguage.uppercase()
+                if (d.originCountry.isNotEmpty()) facts += "Origin" to d.originCountry.joinToString(", ")
+                if (d.spokenLanguages.isNotEmpty()) facts += "Spoken languages" to d.spokenLanguages.joinToString(", ")
+                if (!d.imdbId.isNullOrBlank()) facts += "IMDb" to d.imdbId!!
+                facts.forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                        Text(k, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(170.dp))
+                        Text(v, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+                Spacer(Modifier.height(120.dp))
             }
         }
     }
 }
 
+@Composable
+private fun FlowRowMeta(d: DetailInfo) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (d.year.isNotBlank()) MetaText(d.year)
+        if (d.mediaType == "tv") {
+            val dur = when {
+                d.numberOfSeasons > 0 -> "${d.numberOfSeasons} Season${if (d.numberOfSeasons == 1) "" else "s"}"
+                d.runtime != null && d.runtime > 0 -> fmtRuntime(d.runtime)
+                else -> ""
+            }
+            if (dur.isNotBlank()) { MetaDot(); MetaText(dur) }
+        } else if (d.runtime != null && d.runtime > 0) {
+            MetaDot(); MetaText(fmtRuntime(d.runtime))
+        }
+        if (d.certification.isNotBlank()) { MetaDot(); CertBadge(d.certification) }
+        Spacer(Modifier.weight(1f))
+        TmdbScore(d.voteAverage)
+    }
+}
+
+@Composable
+private fun EpisodeRow(ep: Episode, onPlay: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { onPlay() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(168.dp).aspectRatio(16f / 9f).clip(PosterShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            AsyncImage(imgUrl(ep.stillPath, "w500"), Modifier.fillMaxSize(), ContentScale.Crop)
+            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f), modifier = Modifier.align(Alignment.Center).size(40.dp)) {
+                Box(contentAlignment = Alignment.Center) { PlayTriangle(14.dp, Color.White) }
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${ep.number}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Text(ep.name.ifBlank { "Episode ${ep.number}" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+            val bits = listOfNotNull(
+                ep.airDate.takeIf { it.isNotBlank() },
+                ep.runtime?.let { fmtRuntime(it) },
+                ep.voteAverage?.let { fmtScore(it) },
+            ).joinToString(" · ")
+            if (bits.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(bits, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (ep.overview.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+fun BackRow(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, modifier = Modifier.size(40.dp).clickable { onBack() }) {
+            Box(contentAlignment = Alignment.Center) { BackChevron(MaterialTheme.colorScheme.onBackground) }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun BackChevron(color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val w = size.width; val h = size.height; val sw = 2.dp.toPx()
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.22f), androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.5f), sw)
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.5f), androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.78f), sw)
+    }
+}

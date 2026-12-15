@@ -1,3 +1,10 @@
+# Ratings — historical MDBList design (superseded)
+
+> **Current suite rule (Simplex-only):** the first two apps show only the simple
+> proper TMDB score — the official TMDB logo (`rating-icons/tmdb.svg`) plus a plain
+> numeric score — from Simplex data. No MDBList keys, no star glyphs, no rating
+> tiles. The MDBList notes below are kept as research history for the Rust app.
+
 # Ratings aggregator — MDBList (wired into all 3 apps)
 
 One call returns every agency's score. No firing five different services.

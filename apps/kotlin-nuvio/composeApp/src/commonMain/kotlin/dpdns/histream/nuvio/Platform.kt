@@ -21,6 +21,9 @@ interface KeyValueStore {
 
 expect fun createStore(): KeyValueStore
 
+/** Optional deep-open for screenshots/debugging: "tv:1396", "movie:550", "person:31", "search", "library", "profile". */
+expect val initialOpen: String
+
 /** One low-level HTTP call. Implementations: HttpURLConnection on both platforms. */
 expect suspend fun httpRequest(
     method: String,

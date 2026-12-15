@@ -1,70 +1,154 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
-import { SERVERS, serverUrl, IFRAME_ALLOW } from '../lib/servers.js';
-import { getBase, postHistory } from '../lib/api.js';
+import { SIMPLEX_BASE, postHistory } from '../lib/api.js';
+import { IFRAME_ALLOW, orderedServers, serverUrl } from '../lib/servers.js';
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/Icons.jsx';
 
-// Player overlay. Two modes:
-//  embed  — third-party server page in an iframe (same allow-list as histream; fullscreen * is load-bearing)
-//  direct — native <video> for addon/self-hosted URLs (HLS via hls.js), with "open externally" escape hatch
-export default function Player({ session, onClose, preferredServer, setPreferredServer }) {
+export default function Player({ session, onClose, preferredServer, setPreferredServer, onEpisodeStep }) {
   const videoRef = useRef(null);
-  const [serverKey, setServerKey] = useState(session.server?.key || preferredServer || 'videasy');
-  const [loadErr, setLoadErr] = useState('');
-  if (!session) return null;
   const { item, title, season = 1, episode = 1, mode, directUrl } = session;
-  const server = SERVERS.find((s) => s.key === serverKey) || SERVERS[0];
-  const embedUrl = mode === 'embed' ? serverUrl(server, { type: item.mediaType, id: item.id, season, episode, title: item.title, year: item.year }, getBase()) : '';
+  const servers = useMemo(
+    () => orderedServers({ type: item.mediaType, isAnime: Boolean(item.isAnime), includeSelfHosted: false }),
+    [item.mediaType, item.isAnime],
+  );
+
+  const initialKey = useMemo(() => {
+    if (session.server?.key && servers.some((s) => s.key === session.server.key)) return session.server.key;
+    if (item.isAnime) return servers.find((s) => s.anime)?.key || servers[0]?.key || 'vidy';
+    if (preferredServer && servers.some((s) => s.key === preferredServer && !s.anime)) return preferredServer;
+    return servers.find((s) => !s.anime)?.key || servers[0]?.key || 'vidy';
+  }, [session.server?.key, servers, item.isAnime, preferredServer]);
+
+  const [serverKey, setServerKey] = useState(initialKey);
+  const [loadErr, setLoadErr] = useState('');
+
+  useEffect(() => { setServerKey(initialKey); }, [initialKey]);
+
+  const server = servers.find((s) => s.key === serverKey) || servers[0];
+  const embedUrl = mode === 'embed' && server
+    ? serverUrl(server, { type: item.mediaType, id: item.id, season, episode, title: item.title, year: item.year })
+    : '';
+  const activeUrl = mode === 'direct'
+    ? (/^https?:\/\//.test(directUrl || '') ? directUrl : `${SIMPLEX_BASE}${directUrl || ''}`)
+    : embedUrl;
 
   useEffect(() => {
     setLoadErr('');
-    postHistory({ tmdbId: item.id, mediaType: item.mediaType, title: item.title, posterPath: item.posterPath, season: item.mediaType === 'tv' ? season : undefined, episode: item.mediaType === 'tv' ? episode : undefined, progress: 5, duration: 0 }).catch(() => {});
-  }, [embedUrl, directUrl]); // eslint-disable-line
+    if (item?.id) {
+      postHistory({
+        tmdbId: item.id,
+        mediaType: item.mediaType,
+        title: item.title,
+        posterPath: item.posterPath,
+        season: item.mediaType === 'tv' ? season : undefined,
+        episode: item.mediaType === 'tv' ? episode : undefined,
+        progress: 5,
+        duration: 0,
+      });
+    }
+  }, [activeUrl, item?.id, item?.mediaType, item?.title, item?.posterPath, season, episode]);
 
   useEffect(() => {
-    if (mode !== 'direct' || !directUrl || !videoRef.current) return;
+    if (mode !== 'direct' || !activeUrl || !videoRef.current) return undefined;
     const video = videoRef.current;
     let hls = null;
-    if (/\.m3u8(\?|$)/i.test(directUrl) && Hls.isSupported()) {
+    if (/\.m3u8(\?|$)/i.test(activeUrl) && Hls.isSupported()) {
       hls = new Hls({ maxBufferLength: 60 });
-      hls.loadSource(directUrl); hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_e, d) => { if (d?.fatal) setLoadErr('This stream couldn’t be played in-browser. Try “Open externally”.'); });
+      hls.loadSource(activeUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.ERROR, (_e, d) => {
+        if (d?.fatal) setLoadErr('Direct playback failed in-browser. Try Open externally.');
+      });
     } else {
-      video.src = directUrl;
+      video.src = activeUrl;
     }
     video.play?.().catch(() => {});
     return () => hls?.destroy();
-  }, [mode, directUrl]);
-
-  const errback = () => setLoadErr('The embed didn’t load (server may be down or blocking iframes). Pick another server above, or open it externally.');
+  }, [mode, activeUrl]);
 
   return (
-    <div className="player">
-      <div className="player-bar">
-        <button className="iconbtn" onClick={onClose} title="Back">←</button>
-        <span className="title">{title}{item.mediaType === 'tv' ? ` · S${season} E${episode}` : ''}</span>
+    <div className="st-player">
+      <div className="st-player-bar">
+        <button type="button" className="st-icon-btn" onClick={onClose} aria-label="Back">
+          <ArrowLeftIcon size={18} />
+        </button>
+
+        <div className="st-player-title">
+          <strong>{title}</strong>
+          {item.mediaType === 'tv' ? <span>S{season} · E{episode}</span> : null}
+        </div>
+
+        {item.mediaType === 'tv' && mode === 'embed' && (
+          <div className="st-player-ep-nav">
+            <button
+              type="button"
+              className="st-icon-btn"
+              disabled={episode <= 1}
+              onClick={() => onEpisodeStep?.(-1)}
+              aria-label="Previous episode"
+              title="Previous episode"
+            >
+              <ChevronLeftIcon size={16} />
+            </button>
+            <button
+              type="button"
+              className="st-icon-btn"
+              onClick={() => onEpisodeStep?.(1)}
+              aria-label="Next episode"
+              title="Next episode"
+            >
+              <ChevronRightIcon size={16} />
+            </button>
+          </div>
+        )}
+
         {mode === 'embed' && (
-          <select className="server-switch" value={serverKey} onChange={(e) => { setServerKey(e.target.value); setPreferredServer(e.target.value); }} aria-label="Switch server">
-            {SERVERS.filter((s) => s.key !== 'self-hosted' && (item.mediaType === 'movie' ? s.supportsMovie : s.supportsTv)).map((s) => (
-              <option key={s.key} value={s.key} style={{ color: '#111' }}>{s.name}</option>
+          <select
+            className="st-player-server"
+            value={serverKey}
+            onChange={(e) => {
+              setServerKey(e.target.value);
+              setPreferredServer(e.target.value);
+            }}
+            aria-label="Switch Simplex server"
+          >
+            {servers.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.name}{s.anime ? ' · Anime' : ''}{s.unreliable ? ' · Alt' : ''}
+              </option>
             ))}
           </select>
         )}
-        {(mode === 'direct' ? directUrl : embedUrl) ? (
-          <a className="btn btn-ghost" style={{ padding: '9px 14px' }} href={mode === 'direct' ? directUrl : embedUrl} target="_blank" rel="noreferrer">Open externally ↗</a>
+
+        {activeUrl ? (
+          <a className="st-player-ext" href={activeUrl} target="_blank" rel="noreferrer">
+            Open externally ↗
+          </a>
         ) : null}
       </div>
+
       {mode === 'embed' ? (
         embedUrl ? (
-          <iframe key={embedUrl} src={embedUrl} title={title} allow={IFRAME_ALLOW} allowFullScreen referrerPolicy="origin"
-            onError={errback} />
-        ) : <div className="player-fallback">No embed URL for {server.name}.</div>
+          <iframe
+            key={embedUrl}
+            src={embedUrl}
+            title={title}
+            allow={IFRAME_ALLOW}
+            allowFullScreen
+            referrerPolicy="origin"
+            onError={() => setLoadErr('This server did not load. Switch server above or open externally.')}
+          />
+        ) : (
+          <div className="st-player-fallback">No stream URL for {server?.name}.</div>
+        )
       ) : (
-        <video ref={videoRef} controls playsInline autoPlay style={{ width: '100%', height: '100%', background: '#000' }} />
+        <video ref={videoRef} controls playsInline autoPlay />
       )}
+
       {loadErr ? (
-        <div className="player-fallback" style={{ position: 'absolute', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: '#181726ee', borderRadius: 12, border: '1px solid #ffffff2a' }}>
+        <div className="st-player-toast">
           {loadErr}
-          {mode === 'embed' && embedUrl ? <div><a href={embedUrl} target="_blank" rel="noreferrer">{embedUrl}</a></div> : null}
+          {activeUrl ? <a href={activeUrl} target="_blank" rel="noreferrer">Open externally ↗</a> : null}
         </div>
       ) : null}
     </div>

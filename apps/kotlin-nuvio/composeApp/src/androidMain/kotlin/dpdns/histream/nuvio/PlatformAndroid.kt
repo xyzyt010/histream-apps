@@ -25,6 +25,8 @@ private class AndroidStore(context: Context) : KeyValueStore {
 
 actual fun createStore(): KeyValueStore = AndroidStore(AndroidStoreHost.context)
 
+actual val initialOpen: String = ""
+
 actual suspend fun httpRequest(method: String, url: String, headers: Map<String, String>, body: ByteArray?): HttpResp =
     withContext(Dispatchers.IO) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

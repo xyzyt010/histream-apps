@@ -27,6 +27,8 @@ private class FileStore : KeyValueStore {
 
 actual fun createStore(): KeyValueStore = FileStore()
 
+actual val initialOpen: String = System.getenv("NUVIO_OPEN") ?: ""
+
 actual suspend fun httpRequest(method: String, url: String, headers: Map<String, String>, body: ByteArray?): HttpResp =
     withContext(Dispatchers.IO) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

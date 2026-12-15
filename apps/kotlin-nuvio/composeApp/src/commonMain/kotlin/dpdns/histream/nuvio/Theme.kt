@@ -1,24 +1,24 @@
 package dpdns.histream.nuvio
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 /**
- * Nuvio default theme (verified from NuvioMedia/NuvioMobile sources):
- * AMOLED-adjacent dark, monochrome WHITE accent, JetBrains-like clean type.
- * bg #0D0D0D · surface #1A1A1A · surfaceVariant #222222 · text #F5F7F8 · muted #969CA3
+ * Nuvio default theme:
+ * Background #0D0D0D · Elevated #1A1A1A · Card #222222 · Primary Accent #F5F5F5 · Muted #969CA3
  */
 val NuvioColors = darkColorScheme(
     primary = Color(0xFFF5F5F5),
     onPrimary = Color(0xFF111111),
+    primaryContainer = Color(0xFF303030),
     secondary = Color(0xFFE0E0E0),
     onSecondary = Color(0xFF111111),
     background = Color(0xFF0D0D0D),
@@ -34,12 +34,18 @@ val NuvioColors = darkColorScheme(
 
 val PosterShape = RoundedCornerShape(12.dp)
 val CardShape = RoundedCornerShape(16.dp)
+val HeroBottomShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 val PillShape = RoundedCornerShape(percent = 50)
+val CtaShape = RoundedCornerShape(40.dp)
 
 @Composable
-fun HistreamTheme(content: @Composable () -> Unit) {
+fun SimplexNuvioTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = NuvioColors, shapes = Shapes()) {
-        Surface(modifier = Modifier.fillMaxSize(), color = NuvioColors.background, contentColor = NuvioColors.onBackground) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = NuvioColors.background,
+            contentColor = NuvioColors.onBackground,
+        ) {
             content()
         }
     }

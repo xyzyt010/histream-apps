@@ -1,10 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { tmdb, tmdbList, img, getHistory } from '../lib/api.js';
-import { addonCatalog, fetchManifest } from '../lib/addons.js';
-import { Row, Spinner, PlayGlyph } from './ui.jsx';
+import {
+  deleteHistory,
+  getHeroCompactMeta,
+  getHistory,
+  img,
+  ratingText,
+  tmdb,
+  tmdbList,
+} from '../lib/api.js';
+import { BoardRow, Spinner } from '../components/PosterCard.jsx';
+import { TmdbLogo } from '../components/TmdbLogo.jsx';
+import { ChevronLeftIcon, ChevronRightIcon, PlayIcon } from '../components/Icons.jsx';
 
-export default function Home({ addons, openItem, playItem }) {
+export default function Home({ openItem, playItem, refreshKey }) {
   const [heroItems, setHeroItems] = useState([]);
+  const [heroMeta, setHeroMeta] = useState({});
   const [hi, setHi] = useState(0);
   const [rows, setRows] = useState([]);
   const [history, setHistory] = useState([]);
@@ -15,90 +25,195 @@ export default function Home({ addons, openItem, playItem }) {
     let alive = true;
     (async () => {
       try {
-        const [trending, popularM, topTv, nowP, onAir] = await Promise.all([
-          tmdb('trending', { type: 'all' }), tmdb('popular', { type: 'movie' }),
-          tmdb('top_rated', { type: 'tv' }), tmdb('now_playing', {}), tmdb('on_the_air', {}),
+        const [trendingAll, trendingM, trendingTv, nowP, topM, popTv, topTv] = await Promise.all([
+          tmdb('trending', { type: 'all' }),
+          tmdb('trending', { type: 'movie' }),
+          tmdb('trending', { type: 'tv' }),
+          tmdb('now_playing', {}),
+          tmdb('top_rated', { type: 'movie' }),
+          tmdb('popular', { type: 'tv' }),
+          tmdb('top_rated', { type: 'tv' }),
         ]);
         if (!alive) return;
-        const tr = tmdbList(trending).filter((x) => x.backdropPath);
-        setHeroItems(tr.slice(0, 6));
+        const heroes = tmdbList(trendingAll).filter((x) => x.backdropPath && x.mediaType !== 'person').slice(0, 6);
+        setHeroItems(heroes);
         setRows([
-          { title: 'Trending Now', source: 'TMDB · histream', items: tmdbList(trending) },
-          { title: 'Popular Movies', source: 'TMDB', items: tmdbList(popularM), more: '#/discover?type=movie' },
-          { title: 'Top Rated Series', source: 'TMDB', items: tmdbList(topTv), more: '#/discover?type=tv' },
-          { title: 'Now Playing', source: 'TMDB', items: tmdbList(nowP) },
-          { title: 'On The Air', source: 'TMDB', items: tmdbList(onAir) },
+          { title: 'Trending Movies', items: tmdbList(trendingM), seeAll: '#/discover?type=movie&sort=popular' },
+          { title: 'Trending Series', items: tmdbList(trendingTv), seeAll: '#/discover?type=tv&sort=popular' },
+          { title: 'In Theaters', items: tmdbList(nowP), seeAll: '#/discover?type=movie&sort=now_playing', inCinema: true },
+          { title: 'Top Rated Movies', items: tmdbList(topM), seeAll: '#/discover?type=movie&sort=top_rated' },
+          { title: 'Popular Series', items: tmdbList(popTv), seeAll: '#/discover?type=tv&sort=popular' },
+          { title: 'Top Rated Series', items: tmdbList(topTv), seeAll: '#/discover?type=tv&sort=top_rated' },
         ]);
-      } catch (e) { if (alive) setError(e.message); }
-      if (alive) setLoading(false);
+        setLoading(false);
+        getHeroCompactMeta(heroes).then((meta) => {
+          if (alive) setHeroMeta(meta);
+        });
+      } catch (e) {
+        if (alive) {
+          setError(e.message || 'Could not load Simplex catalog');
+          setLoading(false);
+        }
+      }
     })();
-    getHistory().then((h) => alive && setHistory(Array.isArray(h) ? h : [])).catch(() => {});
     return () => { alive = false; };
   }, []);
 
   useEffect(() => {
-    if (heroItems.length < 2) return;
-    const t = setInterval(() => setHi((v) => (v + 1) % heroItems.length), 7000);
+    let alive = true;
+    getHistory().then((h) => {
+      if (!alive || !Array.isArray(h)) return;
+      setHistory(
+        h.map((x) => ({
+          id: x.tmdbId,
+          mediaType: x.mediaType === 'tv' ? 'tv' : 'movie',
+          title: x.title || 'Untitled',
+          posterPath: x.posterPath,
+          backdropPath: x.backdropPath,
+          season: x.season,
+          episode: x.episode,
+          progress: x.progress,
+          duration: x.duration,
+        })),
+      );
+    });
+    return () => { alive = false; };
+  }, [refreshKey]);
+
+  useEffect(() => {
+    if (heroItems.length < 2) return undefined;
+    const t = setInterval(() => setHi((v) => (v + 1) % heroItems.length), 9000);
     return () => clearInterval(t);
   }, [heroItems.length]);
 
-  // Stremio board: addon catalogs appear as board rows under the TMDB rows.
-  const [addonRows, setAddonRows] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const out = [];
-      for (const a of (addons || []).filter((x) => x.enabled)) {
-        try {
-          const m = await fetchManifest(a.url);
-          for (const cat of (m.catalogs || []).slice(0, 2)) {
-            try {
-              const items = await addonCatalog(a.url, cat, {});
-              if (items.length) out.push({ title: cat.name || 'Catalog', source: m.name || 'Addon', items });
-            } catch {}
-          }
-        } catch {}
-        if (out.length >= 2) break;
-      }
-      if (alive) setAddonRows(out);
-    })();
-    return () => { alive = false; };
-  }, [addons]);
+  const removeHistoryItem = async (item) => {
+    setHistory((prev) => prev.filter((x) => !(x.id === item.id && x.mediaType === item.mediaType)));
+    await deleteHistory({
+      tmdbId: item.id,
+      mediaType: item.mediaType,
+      season: item.season,
+      episode: item.episode,
+    });
+  };
+
+  if (loading) return <Spinner label="Loading board…" />;
 
   const hero = heroItems[hi];
-  const continueItems = history.map((h) => ({
-    id: h.tmdbId, mediaType: h.mediaType, title: h.title, posterPath: h.posterPath,
-    season: h.season, episode: h.episode, progress: h.progress, duration: h.duration,
-  }));
+  const meta = hero ? heroMeta[`${hero.mediaType}:${hero.id}`] : null;
+  const heroScore = hero ? ratingText(hero.rating) : '';
 
-  if (loading) return <Spinner label="Loading your board…" />;
   return (
-    <div>
+    <div className="st-board">
       {hero && (
-        <section className="hero">
-          <img className="bg" src={img(hero.backdropPath, 'w1280')} alt="" />
-          <div className="hero-in">
-            <span className="hero-kicker">TRENDING · {hero.mediaType === 'tv' ? 'SERIES' : 'MOVIE'}</span>
-            <h1>{hero.title}</h1>
-            <div className="hero-meta">
+        <section className="st-hero">
+          <img
+            key={hero.backdropPath}
+            className="st-hero-bg"
+            src={img(hero.backdropPath, 'w1280')}
+            alt=""
+          />
+          <div className="st-hero-scrim" />
+
+          <div className="st-hero-in">
+            {meta?.logoPath ? (
+              <img
+                className="st-hero-logo"
+                src={img(meta.logoPath, 'w500')}
+                alt={hero.title}
+                draggable={false}
+              />
+            ) : (
+              <h1>{hero.title}</h1>
+            )}
+
+            <div className="st-hero-meta">
+              {heroScore ? (
+                <span className="st-tmdb-pill">
+                  <TmdbLogo size="md" />
+                  <strong>{heroScore}</strong>
+                </span>
+              ) : null}
               {hero.year ? <span>{hero.year}</span> : null}
-              {hero.rating ? <span className="chip"><img src="./ratings/tmdb.png" alt="TMDB" />{Math.round(Number(hero.rating) * 10)}% · TMDB score</span> : null}
-              <span className="chip">TMDB {hero.id}</span>
+              {meta?.duration ? <span>{meta.duration}</span> : null}
+              {meta?.cert ? <span className="st-cert">{meta.cert}</span> : null}
             </div>
-            <p>{hero.overview}</p>
-            <div className="btnrow">
-              <button className="btn btn-play" onClick={() => playItem(hero)}><PlayGlyph /> Play</button>
-              <button className="btn btn-ghost" onClick={() => openItem(hero)}>Details</button>
+
+            <div className="st-hero-actions">
+              <button type="button" className="st-btn st-btn-play" onClick={() => playItem(hero)}>
+                <PlayIcon size={17} />
+                <span>Play</span>
+              </button>
+              <button type="button" className="st-btn st-btn-glass" onClick={() => openItem(hero)}>
+                More details
+              </button>
             </div>
           </div>
+
+          {heroItems.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="st-hero-arrow left"
+                onClick={() => setHi((v) => (v - 1 + heroItems.length) % heroItems.length)}
+                aria-label="Previous featured title"
+              >
+                <ChevronLeftIcon size={18} />
+              </button>
+              <button
+                type="button"
+                className="st-hero-arrow right"
+                onClick={() => setHi((v) => (v + 1) % heroItems.length)}
+                aria-label="Next featured title"
+              >
+                <ChevronRightIcon size={18} />
+              </button>
+              <div className="st-hero-dots" role="tablist" aria-label="Featured titles">
+                {heroItems.map((it, idx) => (
+                  <button
+                    key={`${it.mediaType}-${it.id}`}
+                    type="button"
+                    className={`st-hero-dot${idx === hi ? ' active' : ''}`}
+                    onClick={() => setHi(idx)}
+                    aria-label={it.title}
+                    aria-selected={idx === hi}
+                  />
+                ))}
+              </div>
+            </>
+          )}
         </section>
       )}
-      {error ? <div className="wrap"><div className="err">Couldn’t reach the histream backend ({error}).<br />Check Settings → backend URL, then reload.</div></div> : null}
-      {continueItems.length > 0 && (
-        <Row title="Continue Watching" source="histream" items={continueItems} onOpen={openItem} onPlay={playItem} />
-      )}
-      {rows.map((r) => <Row key={r.title} title={r.title} source={r.source} items={r.items} onOpen={openItem} onPlay={playItem} moreHref={r.more} />)}
-      {addonRows.map((r) => <Row key={r.title + r.source} title={r.title} source={r.source} items={r.items} onOpen={openItem} onPlay={playItem} />)}
+
+      {error ? (
+        <div className="st-wrap">
+          <div className="st-err">Unable to reach Simplex ({error}).</div>
+        </div>
+      ) : null}
+
+      <div className="st-rows">
+        {history.length > 0 && (
+          <BoardRow
+            title="Continue Watching"
+            items={history}
+            seeAllHref="#/library"
+            variant="continue"
+            onOpen={openItem}
+            onPlay={(it) => playItem(it, { season: it.season || 1, episode: it.episode || 1 })}
+            onRemove={removeHistoryItem}
+          />
+        )}
+        {rows.map((r) => (
+          <BoardRow
+            key={r.title}
+            title={r.title}
+            items={r.items}
+            seeAllHref={r.seeAll}
+            inCinema={r.inCinema}
+            onOpen={openItem}
+            onPlay={playItem}
+          />
+        ))}
+      </div>
     </div>
   );
 }

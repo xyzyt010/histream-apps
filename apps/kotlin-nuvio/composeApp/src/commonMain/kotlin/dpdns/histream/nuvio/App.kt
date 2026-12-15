@@ -2,30 +2,31 @@ package dpdns.histream.nuvio
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
@@ -39,6 +40,9 @@ sealed interface Screen {
     data object Library : Screen
     data object Profile : Screen
     data class Detail(val type: String, val id: Int) : Screen
+    data class Person(val id: Int) : Screen
+    data class GenreBrowse(val type: String, val genreId: Int, val genreName: String) : Screen
+    data class Browse(val title: String, val loader: String, val type: String = "movie") : Screen
 }
 
 data class PlayerSession(
@@ -49,28 +53,36 @@ data class PlayerSession(
     val directUrl: String? = null,
     val season: Int = 1,
     val episode: Int = 1,
+    val isAnime: Boolean = false,
 )
 
 class NavActions(
     val openItem: (MediaItem) -> Unit,
-    val playItem: (MediaItem, Int, Int) -> Unit,
-    val playWithServer: (MediaItem, EmbedServer, Int, Int) -> Unit,
+    val openPerson: (Int) -> Unit,
+    val openGenre: (String, Int, String) -> Unit,
+    val openBrowse: (String, String, String) -> Unit,
+    val playItem: (MediaItem, Int, Int, Boolean) -> Unit,
+    val playWithServer: (MediaItem, EmbedServer, Int, Int, Boolean) -> Unit,
     val playDirect: (String, String, MediaItem?) -> Unit,
 )
 
 @Composable
-fun HistreamApp() {
-    HistreamTheme {
+fun SimplexNuvioApp() {
+    SimplexNuvioTheme {
         val store = remember { createStore() }
         val http = remember(store) { CookieHttp(store) }
         val api = remember(http, store) { HistreamApi(http, store) }
-        var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        var backStack by remember { mutableStateOf<List<Screen>>(listOf(Screen.Home)) }
+        val screen = backStack.last()
         var player by remember { mutableStateOf<PlayerSession?>(null) }
-        var preferredServer by remember { mutableStateOf(store.get("preferred_server") ?: "videasy") }
-        var addons by remember { mutableStateOf(loadAddons(store)) }
-        var backendTick by remember { mutableIntStateOf(0) }
+        var preferredServer by remember { mutableStateOf(store.get("preferred_server") ?: "vidy") }
+        var dataTick by remember { mutableIntStateOf(0) }
         var watchlistKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
         val scope = rememberCoroutineScope()
+
+        fun push(s: Screen) { backStack = backStack + s }
+        fun pop() { if (backStack.size > 1) backStack = backStack.dropLast(1) }
+        fun goRoot(s: Screen) { backStack = listOf(s) }
 
         fun refreshWatchlist() {
             scope.launch {
@@ -79,32 +91,45 @@ fun HistreamApp() {
                 }
             }
         }
-        LaunchedEffect(backendTick) { refreshWatchlist() }
+        LaunchedEffect(dataTick) { refreshWatchlist() }
+
+        LaunchedEffect(Unit) {
+            val parts = initialOpen.split(":")
+            when {
+                parts.size == 2 && (parts[0] == "movie" || parts[0] == "tv") ->
+                    parts[1].toIntOrNull()?.let { push(Screen.Detail(parts[0], it)) }
+                parts.size == 2 && parts[0] == "person" ->
+                    parts[1].toIntOrNull()?.let { push(Screen.Person(it)) }
+                parts[0] == "search" -> goRoot(Screen.Search)
+                parts[0] == "library" -> goRoot(Screen.Library)
+                parts[0] == "profile" -> goRoot(Screen.Profile)
+            }
+        }
 
         fun setPreferred(key: String) {
             preferredServer = key
             store.put("preferred_server", key)
         }
 
-        val actions = remember {
+        val actions = remember(preferredServer) {
             NavActions(
                 openItem = { item ->
                     when {
-                        item.id != 0 -> screen = Screen.Detail(item.mediaType, item.id)
-                        item.externalId.startsWith("tt") -> scope.launch {
-                            val type = if (item.mediaType == "tv") "series" else "movie"
-                            val meta = addonMeta(http, CINEMETA_BASE, type, item.externalId)
-                            val tmdbId = meta?.get("moviedb_id")?.toString()?.filter { it.isDigit() }?.toIntOrNull()
-                            if (tmdbId != null) screen = Screen.Detail(item.mediaType, tmdbId)
-                        }
+                        item.mediaType == "person" && item.id != 0 -> push(Screen.Person(item.id))
+                        item.id != 0 -> push(Screen.Detail(item.mediaType, item.id))
                     }
                 },
-                playItem = { item, s, e ->
-                    val srv = SERVERS.firstOrNull { it.key == preferredServer && it.key != "self-hosted" } ?: SERVERS[0]
-                    player = PlayerSession(item, item.title, "embed", srv, null, s, e)
+                openPerson = { pid -> if (pid != 0) push(Screen.Person(pid)) },
+                openGenre = { type, gid, name -> push(Screen.GenreBrowse(type, gid, name)) },
+                openBrowse = { title, loader, type -> push(Screen.Browse(title, loader, type)) },
+                playItem = { item, s, e, anime ->
+                    val srv = SERVERS.firstOrNull { it.key == preferredServer && it.key != "self-hosted" }
+                        ?: serversFor(item.mediaType, anime).firstOrNull { it.key != "self-hosted" }
+                        ?: SERVERS.first()
+                    player = PlayerSession(item, item.title, "embed", srv, null, s, e, anime)
                 },
-                playWithServer = { item, server, s, e ->
-                    player = PlayerSession(item, item.title, "embed", server, null, s, e)
+                playWithServer = { item, server, s, e, anime ->
+                    player = PlayerSession(item, item.title, "embed", server, null, s, e, anime)
                 },
                 playDirect = { url, title, item ->
                     player = PlayerSession(
@@ -114,35 +139,51 @@ fun HistreamApp() {
                 },
             )
         }
-        // preferredServer changes must reach actions.playItem
-        val actions2 = remember(actions, preferredServer) {
-            NavActions(
-                openItem = actions.openItem,
-                playItem = { item, s, e ->
-                    val srv = SERVERS.firstOrNull { it.key == preferredServer && it.key != "self-hosted" } ?: SERVERS[0]
-                    player = PlayerSession(item, item.title, "embed", srv, null, s, e)
-                },
-                playWithServer = actions.playWithServer,
-                playDirect = actions.playDirect,
-            )
-        }
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     when (val scr = screen) {
-                        is Screen.Home -> HomeScreen(api, http, addons, backendTick, actions2)
-                        is Screen.Detail -> DetailScreen(api, http, store, addons, scr.type, scr.id, preferredServer, ::setPreferred, actions2, watchlistKeys.contains("${scr.id}:${scr.type}")) {
-                            refreshWatchlist()
-                        }
-                        is Screen.Search -> SearchScreen(api, actions2)
-                        is Screen.Library -> LibraryScreen(api, actions2, backendTick)
-                        is Screen.Profile -> ProfileScreen(api, http, store, addons, { newAddons ->
-                            addons = newAddons; saveAddons(store, newAddons)
-                        }, preferredServer, ::setPreferred, backendTick) { backendTick++ }
+                        is Screen.Home -> HomeScreen(api, dataTick, actions)
+                        is Screen.Detail -> DetailScreen(
+                            api, scr.type, scr.id,
+                            inWatchlist = watchlistKeys.contains("${scr.id}:${scr.type}"),
+                            onBack = ::pop,
+                            onOpenItem = actions.openItem,
+                            onOpenPerson = actions.openPerson,
+                            onOpenGenre = actions.openGenre,
+                            onPlay = { item, s, e, anime -> actions.playItem(item, s, e, anime) },
+                            onToggleWatchlist = { item ->
+                                val saved = watchlistKeys.contains("${item.id}:${item.mediaType}")
+                                scope.launch {
+                                    api.setWatchlist(item, remove = saved)
+                                    refreshWatchlist()
+                                }
+                            },
+                        )
+                        is Screen.Person -> PersonScreen(
+                            api, scr.id,
+                            onBack = ::pop,
+                            onOpenItem = actions.openItem,
+                            onPlay = { item, s, e, anime -> actions.playItem(item, s, e, anime) },
+                        )
+                        is Screen.Search -> SearchScreen(api, actions)
+                        is Screen.Library -> LibraryScreen(api, actions, dataTick)
+                        is Screen.GenreBrowse -> DiscoverScreen(api, scr.type, scr.genreId, scr.genreName, ::pop, actions)
+                        is Screen.Browse -> BrowseScreen(api, scr.title, scr.loader, scr.type, ::pop, actions)
+                        is Screen.Profile -> ProfileScreen(api, store, preferredServer, ::setPreferred) { dataTick++ }
                     }
                 }
-                BottomNav(screen) { screen = it }
+                BottomNav(screen) { target ->
+                    goRoot(
+                        when (target) {
+                            Screen.Search -> Screen.Search
+                            Screen.Library -> Screen.Library
+                            Screen.Profile -> Screen.Profile
+                            else -> Screen.Home
+                        }
+                    )
+                }
             }
             player?.let { session ->
                 PlayerScreen(api, session, preferredServer, ::setPreferred) { player = null }
@@ -151,10 +192,10 @@ fun HistreamApp() {
     }
 }
 
-// ---- floating pill bottom nav (Nuvio phone pattern) --------------------------
+// ---- floating pill bottom nav (real Nuvio phone pattern) ----------------------
 @Composable
 private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(bottom = 18.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().background(Color.Transparent).padding(bottom = 18.dp, top = 6.dp), contentAlignment = Alignment.Center) {
         Surface(
             shape = RoundedCornerShape(50.dp),
             color = Color(0xFF1C1C1E).copy(alpha = 0.92f),
@@ -163,7 +204,7 @@ private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
             modifier = Modifier.widthIn(max = 460.dp),
         ) {
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NavItem("Home", NavKind.Home, current is Screen.Home) { onSelect(Screen.Home) }
+                NavItem("Home", NavKind.Home, current is Screen.Home || current is Screen.Detail || current is Screen.Person || current is Screen.Browse || current is Screen.GenreBrowse) { onSelect(Screen.Home) }
                 NavItem("Search", NavKind.Search, current is Screen.Search) { onSelect(Screen.Search) }
                 NavItem("Library", NavKind.Library, current is Screen.Library) { onSelect(Screen.Library) }
                 NavItem("Profile", NavKind.Profile, current is Screen.Profile) { onSelect(Screen.Profile) }
@@ -208,11 +249,11 @@ private fun NavIcon(kind: NavKind, tint: Color) {
                 drawLine(tint, Offset(w * 0.62f, h * 0.62f), Offset(w * 0.84f, h * 0.84f), sw)
             }
             NavKind.Library -> {
-                drawRoundRect(tint, topLeft = Offset(w * 0.16f, h * 0.18f), size = Size(w * 0.20f, h * 0.64f), cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(sw))
-                drawRoundRect(tint, topLeft = Offset(w * 0.44f, h * 0.18f), size = Size(w * 0.20f, h * 0.64f), cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(sw))
-                drawLine(tint, Offset(w * 0.72f, h * 0.30f), Offset(w * 0.84f, h * 0.30f), sw)
-                drawLine(tint, Offset(w * 0.72f, h * 0.48f), Offset(w * 0.84f, h * 0.48f), sw)
-                drawLine(tint, Offset(w * 0.72f, h * 0.66f), Offset(w * 0.84f, h * 0.66f), sw)
+                drawLine(tint, Offset(w * 0.22f, h * 0.18f), Offset(w * 0.22f, h * 0.82f), sw)
+                drawLine(tint, Offset(w * 0.42f, h * 0.18f), Offset(w * 0.42f, h * 0.82f), sw)
+                drawLine(tint, Offset(w * 0.62f, h * 0.30f), Offset(w * 0.84f, h * 0.30f), sw)
+                drawLine(tint, Offset(w * 0.62f, h * 0.48f), Offset(w * 0.84f, h * 0.48f), sw)
+                drawLine(tint, Offset(w * 0.62f, h * 0.66f), Offset(w * 0.84f, h * 0.66f), sw)
             }
             NavKind.Profile -> {
                 drawCircle(tint, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.36f), style = Stroke(sw))
@@ -224,15 +265,15 @@ private fun NavIcon(kind: NavKind, tint: Color) {
 
 // ---- Home ---------------------------------------------------------------------
 @Composable
-private fun HomeScreen(api: HistreamApi, http: CookieHttp, addons: List<AddonState>, backendTick: Int, actions: NavActions) {
-    var heroItems by remember(backendTick) { mutableStateOf<List<MediaItem>>(emptyList()) }
-    var rows by remember(backendTick) { mutableStateOf<List<Triple<String, String, List<MediaItem>>>>(emptyList()) }
-    var continueItems by remember(backendTick) { mutableStateOf<List<MediaItem>>(emptyList()) }
-    var addonRows by remember(backendTick, addons) { mutableStateOf<List<Triple<String, String, List<MediaItem>>>>(emptyList()) }
-    var loading by remember(backendTick) { mutableStateOf(true) }
-    var error by remember(backendTick) { mutableStateOf<String?>(null) }
+private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions) {
+    var heroItems by remember(tick) { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var heroMeta by remember(tick) { mutableStateOf<Map<String, HeroMeta>>(emptyMap()) }
+    var rows by remember(tick) { mutableStateOf<List<Triple<String, String, List<MediaItem>>>>(emptyList()) }
+    var continueItems by remember(tick) { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var loading by remember(tick) { mutableStateOf(true) }
+    var error by remember(tick) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(backendTick, addons) {
+    LaunchedEffect(tick) {
         loading = true; error = null
         try {
             val results = awaitAll(
@@ -243,34 +284,21 @@ private fun HomeScreen(api: HistreamApi, http: CookieHttp, addons: List<AddonSta
                 async { api.onTheAir() },
                 async { api.history() },
             )
-            val trending = results[0]; val popularM = results[1]; val topTv = results[2]
-            val nowP = results[3]; val onAir = results[4]; val hist = results[5]
-            heroItems = trending.filter { it.backdropPath != null }.take(6)
-            continueItems = hist
+            val trending = results[0]
+            heroItems = trending.filter { it.backdropPath != null && it.id != 0 }.take(6)
+            continueItems = results[5]
             rows = listOf(
-                Triple("Trending Now", "TMDB · histream", trending),
-                Triple("Popular Movies", "TMDB", popularM),
-                Triple("Top Rated Series", "TMDB", topTv),
-                Triple("Now Playing", "TMDB", nowP),
-                Triple("On The Air", "TMDB", onAir),
+                Triple("Trending Now", "trending", trending),
+                Triple("Popular Movies", "popular_movie", results[1]),
+                Triple("Top Rated Series", "top_rated_tv", results[2]),
+                Triple("Now Playing", "now_playing", results[3]),
+                Triple("On The Air", "on_the_air", results[4]),
             )
+            heroMeta = runCatching { api.heroMeta(heroItems) }.getOrDefault(emptyMap())
         } catch (e: Exception) {
             error = e.message
         }
         loading = false
-        // Stremio-style board: addon catalogs as rows (first 2 enabled addons × 2 catalogs).
-        val out = mutableListOf<Triple<String, String, List<MediaItem>>>()
-        for (a in addons.filter { it.enabled }) {
-            try {
-                val m = fetchManifest(http, a.url)
-                for (cat in m.catalogs.take(2)) {
-                    val items = addonCatalog(http, a.url, cat)
-                    if (items.isNotEmpty()) out += Triple(cat.name.ifEmpty { "Catalog" }, m.name.ifEmpty { "Addon" }, items)
-                }
-            } catch (e: Exception) { }
-            if (out.size >= 2) break
-        }
-        addonRows = out
     }
 
     if (loading) { LoadingBox("Loading your board…"); return }
@@ -286,67 +314,109 @@ private fun HomeScreen(api: HistreamApi, http: CookieHttp, addons: List<AddonSta
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val heroH = (maxWidth * 0.62f).coerceIn(340.dp, 560.dp)
-                Box(Modifier.fillMaxWidth().height(heroH)) {
+                val isPhone = maxWidth < 600.dp
+                val heroH = when {
+                    maxWidth >= 1200.dp -> (maxWidth * 0.42f).coerceIn(360.dp, 440.dp)
+                    maxWidth >= 840.dp -> (maxWidth * 0.46f).coerceIn(340.dp, 420.dp)
+                    maxWidth >= 600.dp -> (maxWidth * 0.58f).coerceIn(320.dp, 380.dp)
+                    else -> (maxWidth * 0.95f).coerceIn(360.dp, 560.dp)
+                }
+                Box(Modifier.fillMaxWidth().height(heroH).clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))) {
                     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                         val item = heroItems[page]
                         AsyncImage(imgUrl(item.backdropPath, "w1280"), Modifier.fillMaxSize(), ContentScale.Crop)
                     }
-                    // scrims
-                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF0D0D0D).copy(alpha = 0.92f), Color.Transparent))))
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.55f), MaterialTheme.colorScheme.background))))
-                    Column(Modifier.align(Alignment.BottomStart).padding(24.dp).widthIn(max = 720.dp)) {
-                        Text("TRENDING · ${if (heroItems[pagerState.currentPage].mediaType == "tv") "SERIES" else "MOVIE"}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBBcff), letterSpacing = 2.sp)
-                        Text(
-                            heroItems[pagerState.currentPage].title, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 48.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.45f), MaterialTheme.colorScheme.background))))
+                    val current = heroItems[pagerState.currentPage]
+                    val meta = heroMeta["${current.mediaType}:${current.id}"]
+                    Column(
+                        Modifier.align(if (isPhone) Alignment.BottomCenter else Alignment.BottomStart)
+                            .fillMaxWidth().padding(horizontal = if (isPhone) 24.dp else 32.dp, vertical = 28.dp)
+                            .widthIn(max = if (isPhone) 560.dp else 720.dp),
+                        horizontalAlignment = if (isPhone) Alignment.CenterHorizontally else Alignment.Start,
+                    ) {
+                        // TMDB logo artwork — no description text on Home (suite rule).
+                        LogoArtwork(meta?.logoPath, current.title, Modifier.widthIn(max = 480.dp).fillMaxWidth(if (isPhone) 0.62f else 0.55f), height = 72.dp)
+                        Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (heroItems[pagerState.currentPage].year.isNotEmpty()) Text(heroItems[pagerState.currentPage].year, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            heroItems[pagerState.currentPage].rating?.let { r ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    PlatformRatingIcon("tmdb", 17.dp)
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("${(r * 10).toInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        if (heroItems[pagerState.currentPage].overview.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(heroItems[pagerState.currentPage].overview, fontSize = 14.sp, color = Color(0xFFD7D4EA), maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+                            MetaText(if (current.mediaType == "tv") "Series" else "Movie")
+                            if (current.year.isNotBlank()) { MetaDot(); MetaText(current.year) }
+                            if (!meta?.duration.isNullOrBlank()) { MetaDot(); MetaText(meta!!.duration) }
+                            if (!meta?.cert.isNullOrBlank()) { MetaDot(); CertBadge(meta!!.cert) }
+                            MetaDot(); TmdbScore(current.rating)
                         }
                         Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PlayPill("Play") { actions.playItem(heroItems[pagerState.currentPage], heroItems[pagerState.currentPage].season ?: 1, heroItems[pagerState.currentPage].episode ?: 1) }
-                            GhostPill("Details") { actions.openItem(heroItems[pagerState.currentPage]) }
+                        if (isPhone) {
+                            PlayPill("View Details", Modifier.widthIn(max = 320.dp)) { actions.openItem(current) }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PlayPill("Play") { actions.playItem(current, current.season ?: 1, current.episode ?: 1, false) }
+                                GhostPill("View Details") { actions.openItem(current) }
+                            }
                         }
-                    }
-                    // elongating dots
-                    Row(Modifier.align(Alignment.BottomEnd).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        heroItems.forEachIndexed { idx, _ ->
-                            val active = idx == pagerState.currentPage
-                            Box(Modifier.height(8.dp).width(if (active) 32.dp else 8.dp).clip(RoundedCornerShape(50.dp)).background(if (active) Color.White else Color.White.copy(alpha = 0.35f)))
+                        Spacer(Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            heroItems.forEachIndexed { idx, _ ->
+                                val active = idx == pagerState.currentPage
+                                Box(Modifier.height(8.dp).width(if (active) 32.dp else 8.dp).clip(RoundedCornerShape(50.dp))
+                                    .background(if (active) Color.White else Color.White.copy(alpha = 0.35f))
+                                    .clickable { /* dots are indicators */ })
+                            }
                         }
                     }
                 }
             }
         }
         if (error != null) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.18f), modifier = Modifier.padding(20.dp)) {
-                Text("Couldn’t reach the histream backend ($error).\nCheck Profile → Backend, then reopen Home.", Modifier.padding(16.dp), fontSize = 14.sp)
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+                Text("Couldn’t reach Simplex ($error). Check Profile and reopen Home.", Modifier.padding(16.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (continueItems.isNotEmpty()) {
-            SectionRow("Continue Watching", "histream", continueItems, actions.openItem) { actions.playItem(it, it.season ?: 1, it.episode ?: 1) }
+            SectionRow("Continue Watching", continueItems, actions.openItem,
+                { actions.playItem(it, it.season ?: 1, it.episode ?: 1, false) }, landscape = true)
         }
-        rows.forEach { (t, s, items) -> SectionRow(t, s, items, actions.openItem) { actions.playItem(it, 1, 1) } }
-        addonRows.forEach { (t, s, items) -> SectionRow(t, s, items, actions.openItem) { actions.playItem(it, 1, 1) } }
-        Spacer(Modifier.height(24.dp))
-        Text(
-            "histream — Nuvio-style edition · same library as histream.dpdns.org & simplex.yellod.dpdns.org · no media hosted here",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp),
-        )
+        rows.forEach { (title, loader, items) ->
+            val type = if (loader.endsWith("_tv") || loader == "on_the_air") "tv" else "movie"
+            SectionRow(title, items, actions.openItem, { actions.playItem(it, it.season ?: 1, it.episode ?: 1, false) },
+                onViewAll = { actions.openBrowse(title, loader, type) })
+        }
         Spacer(Modifier.height(110.dp))
+    }
+}
+
+// ---- Browse (view-all) ---------------------------------------------------------
+@Composable
+private fun BrowseScreen(api: HistreamApi, title: String, loader: String, type: String, onBack: () -> Unit, actions: NavActions) {
+    var items by remember(loader) { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var loading by remember(loader) { mutableStateOf(true) }
+    LaunchedEffect(loader) {
+        loading = true
+        items = runCatching {
+            when (loader) {
+                "trending" -> api.trending("all")
+                "popular_movie" -> api.popular("movie")
+                "top_rated_tv" -> api.topRated("tv")
+                "now_playing" -> api.nowPlaying()
+                "on_the_air" -> api.onTheAir()
+                else -> api.popular(type)
+            }
+        }.getOrDefault(emptyList())
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        BackRow(title, onBack)
+        if (loading) LoadingBox()
+        else if (items.isEmpty()) EmptyState("Nothing here", "Simplex returned no titles for this row.")
+        else LazyVerticalGrid(
+            columns = GridCells.Adaptive(126.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(bottom = 120.dp),
+        ) {
+            items(items, key = { "${it.mediaType}${it.id}" }) { item ->
+                PosterCard(item, onOpen = actions.openItem, onPlay = { actions.playItem(it, 1, 1, false) }, width = 600.dp)
+            }
+        }
     }
 }

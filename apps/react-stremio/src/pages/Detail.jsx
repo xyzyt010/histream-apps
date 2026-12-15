@@ -1,237 +1,445 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { detail, season as fetchSeason, img, getBase, postWatchlist } from '../lib/api.js';
-import { SERVERS, serverUrl } from '../lib/servers.js';
-import { fetchManifest, addonStreams, resolveAddonId, qualityOf, manifestHasStream } from '../lib/addons.js';
-import { Spinner, PlayGlyph, fmtRuntime } from './ui.jsx';
-import { fetchRatings, getMdblistKey, ratingIcon } from '../lib/ratings.js';
+import {
+  certFromDetail,
+  checkSelfHosted,
+  fmtRuntime,
+  getDetail,
+  getHistory,
+  getSeason,
+  img,
+  isAnimeItem,
+  normalizeItem,
+  pickLogoPath,
+  ratingText,
+} from '../lib/api.js';
+import { PosterCard, Spinner } from '../components/PosterCard.jsx';
+import { TmdbLogo } from '../components/TmdbLogo.jsx';
+import CollectionSection from '../components/CollectionSection.jsx';
+import { ArrowLeftIcon, BookmarkIcon, CloseIcon, PlayIcon } from '../components/Icons.jsx';
+import { IFRAME_ALLOW } from '../lib/servers.js';
 
-// MDBList panel: one aggregator call → IMDb/TMDB/RT/Metacritic/Letterboxd/Trakt/Ebert… chips
-// with the agencies’ official icons. Without a key it degrades to TMDB+IMDb chips + hint.
-function RatingsPanel({ mediaType, tmdbId, imdbId, tmdbRating }) {
-  const [ratings, setRatings] = useState(null);
-  const [state, setState] = useState(getMdblistKey() ? 'loading' : 'nokey');
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    if (!getMdblistKey()) { setState('nokey'); return; }
-    let alive = true;
-    setState('loading');
-    fetchRatings({ mediaType, tmdbId, imdbId })
-      .then((r) => { if (alive) { setRatings(r); setState('done'); } })
-      .catch((e) => { if (alive) { setErr(e.message); setState('error'); } });
-    return () => { alive = false; };
-  }, [mediaType, tmdbId, imdbId]);
-
-  const chip = (r, i) => {
-    const cls = `rate-chip ${r.score == null ? '' : r.score >= 75 ? 'good' : r.score >= 50 ? 'mid' : 'low'}`;
-    const inner = (<>
-      {r.icon ? <img src={ratingIcon(r.icon)} alt={r.label} width="20" height="20" /> : <span className="ric-letter">{r.label.slice(0, 1)}</span>}
-      <span className="rl">{r.label}</span><b>{r.display}</b>{r.votes ? <span className="rv">{r.votes} votes</span> : null}
-    </>);
-    return r.url
-      ? <a key={i} className={cls} href={r.url} target="_blank" rel="noreferrer" title={`${r.label} — open source score`}>{inner}</a>
-      : <span key={i} className={cls}>{inner}</span>;
-  };
-  const fallback = [];
-  if (tmdbRating) fallback.push({ label: 'TMDB', icon: 'tmdb', display: `${Math.round(tmdbRating * 10)}%`, score: tmdbRating * 10, votes: '', url: `https://www.themoviedb.org/${mediaType === 'tv' ? 'tv' : 'movie'}/${tmdbId}` });
-  if (imdbId) fallback.push({ label: 'IMDb', icon: 'imdb', display: imdbId, score: null, votes: '', url: `https://www.imdb.com/title/${imdbId}` });
-
-  if (state === 'loading') return <div className="ratings-panel"><span className="ratings-note">Loading ratings from all agencies (MDBList)…</span></div>;
-  if (state === 'done' && ratings?.length) return (
-    <div className="ratings-panel">
-      <div className="ratings-row">{ratings.map(chip)}</div>
-      <div className="ratings-note">Ratings via <a href="https://mdblist.com" target="_blank" rel="noreferrer">MDBList</a> — tap any score to open it at the source.</div>
-    </div>
-  );
-  return (
-    <div className="ratings-panel">
-      <div className="ratings-row">{fallback.map(chip)}</div>
-      <div className="ratings-note">
-        {state === 'error' ? <>MDBList: {err} </> : null}
-        Add a free <a href="https://mdblist.com" target="_blank" rel="noreferrer">MDBList</a> key in <a href="#/settings">Settings</a> to also show Rotten Tomatoes, Metacritic, Letterboxd, Trakt &amp; RogerEbert.com scores.
-      </div>
-    </div>
-  );
-}
-
-export default function Detail({ type, id, addons, preferredServer, setPreferredServer, playWithServer, playDirect, inWatchlist, onToggleWatchlist }) {
+export default function Detail({
+  type,
+  id,
+  openItem,
+  openPerson,
+  openDiscoverGenre,
+  playWithPreferred,
+  playDirect,
+  inWatchlist,
+  onToggleWatchlist,
+  onBack,
+}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [seasonN, setSeasonN] = useState(1);
-  const [episodeN, setEpisodeN] = useState(1);
   const [episodes, setEpisodes] = useState([]);
-  const [streams, setStreams] = useState([]);
-  const [streamsState, setStreamsState] = useState('idle');
+  const [epLoading, setEpLoading] = useState(false);
+  const [historyMap, setHistoryMap] = useState({});
   const [selfHosted, setSelfHosted] = useState(null);
-  const [serverKey, setServerKey] = useState(preferredServer || 'videasy');
-
-  const title = data?.title || data?.name || '';
-  const year = (data?.release_date || data?.first_air_date || '').slice(0, 4);
-  const runtime = type === 'movie' ? data?.runtime : data?.episode_run_time?.[0];
-  const imdbId = data?.imdb_id || data?.external_ids?.imdb_id || null;
-  const item = useMemo(() => ({ id: Number(id), mediaType: type, title, year, imdbId, posterPath: data?.poster_path, backdropPath: data?.backdrop_path }), [id, type, title, year, imdbId, data]);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [trailerOpen, setTrailerOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    setData(null); setError(''); setStreams([]); setSelfHosted(null);
-    detail(type, id).then((d) => {
-      if (!alive) return;
-      setData(d);
-      const first = (d.seasons || []).find((s) => s.season_number > 0)?.season_number || 1;
-      setSeasonN(first); setEpisodeN(1);
-    }).catch((e) => alive && setError(e.message));
+    setData(null);
+    setError('');
+    setSelfHosted(null);
+    setOverviewOpen(false);
+    setTrailerOpen(false);
+    getDetail(type, id)
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        const firstSeason = (d.seasons || []).find((s) => s.season_number > 0)?.season_number || 1;
+        setSeasonN(firstSeason);
+      })
+      .catch((e) => alive && setError(e.message || 'Could not load title'));
     return () => { alive = false; };
   }, [type, id]);
 
   useEffect(() => {
-    if (type !== 'tv' || !data) return;
+    if (type !== 'tv' || !data) return undefined;
     let alive = true;
-    fetchSeason(id, seasonN).then((d) => alive && setEpisodes(d.episodes || [])).catch(() => {});
+    setEpLoading(true);
+    getSeason(id, seasonN)
+      .then((d) => { if (alive) setEpisodes(d?.episodes || []); })
+      .catch(() => { if (alive) setEpisodes([]); })
+      .finally(() => { if (alive) setEpLoading(false); });
     return () => { alive = false; };
   }, [type, id, seasonN, data]);
 
-  // self-hosted library check (My Server)
   useEffect(() => {
-    if (!title) return;
+    if (type !== 'tv' || !id) return undefined;
     let alive = true;
-    const qs = new URLSearchParams({ title, tmdbId: id, type });
-    fetch(`${getBase()}/api/media/check?${qs}`, { credentials: 'include' })
-      .then((r) => r.json()).then((d) => { if (alive && d?.status === 'ready') setSelfHosted(d); })
-      .catch(() => {});
+    getHistory().then((list) => {
+      if (!alive || !Array.isArray(list)) return;
+      const map = {};
+      for (const e of list) {
+        if (String(e.tmdbId) === String(id) && e.mediaType === 'tv' && e.season != null && e.episode != null) {
+          map[`${e.season}-${e.episode}`] = e;
+        }
+      }
+      setHistoryMap(map);
+    });
+    return () => { alive = false; };
+  }, [type, id]);
+
+  const title = data?.title || data?.name || '';
+  useEffect(() => {
+    if (!title) return undefined;
+    let alive = true;
+    checkSelfHosted(title, id, type).then((d) => {
+      if (alive && d?.status === 'ready') setSelfHosted(d);
+    });
     return () => { alive = false; };
   }, [title, id, type]);
 
-  // addon streams (merged next to the server dropdown)
-  useEffect(() => {
-    if (!data) return;
-    let alive = true;
-    setStreamsState('loading');
-    (async () => {
-      const out = [];
-      for (const a of (addons || []).filter((x) => x.enabled)) {
-        try {
-          const m = await fetchManifest(a.url);
-          if (!manifestHasStream(m)) continue; // e.g. Cinemeta: catalog/meta only
-          const prefixes = m.idPrefixes || [];
-          if (prefixes.length && !(imdbId && prefixes.some((p) => imdbId.startsWith(p))) && !(prefixes.includes('tmdb:'))) continue;
-          const rid = await resolveAddonId(m, item, seasonN, episodeN);
-          if (!rid) continue;
-          const streamId = type === 'tv' ? `${rid}:${seasonN}:${episodeN}` : rid;
-          const list = await addonStreams(a.url, type === 'tv' ? 'series' : 'movie', streamId);
-          for (const s of list) out.push({ ...s, addonName: m.name || a.url, addonUrl: a.url });
-        } catch {}
-      }
-      if (alive) { setStreams(out); setStreamsState(out.length ? 'done' : 'empty'); }
-    })();
-    return () => { alive = false; };
-  }, [data, addons, seasonN, episodeN]); // eslint-disable-line
+  const item = useMemo(() => ({
+    id: Number(id),
+    mediaType: type,
+    title,
+    year: String(data?.release_date || data?.first_air_date || '').slice(0, 4),
+    posterPath: data?.poster_path || null,
+    backdropPath: data?.backdrop_path || null,
+    rating: data?.vote_average || null,
+    isAnime: isAnimeItem(data),
+  }), [id, type, title, data]);
 
-  const server = SERVERS.find((s) => s.key === serverKey) || SERVERS[0];
-  const serverParams = { type, id: Number(id), season: seasonN, episode: episodeN, title, year };
-  const watchlisted = inWatchlist?.(Number(id), type);
+  const trailer = useMemo(() => {
+    const vids = data?.videos?.results || [];
+    return vids.find((v) => v.site === 'YouTube' && /trailer|teaser/i.test(v.type))
+      || vids.find((v) => v.site === 'YouTube')
+      || null;
+  }, [data]);
 
-  if (error) return <div className="wrap"><div className="err">Couldn’t load this title: {error}</div></div>;
+  const similar = useMemo(() => {
+    const raw = [...(data?.recommendations?.results || []), ...(data?.similar?.results || [])];
+    const seen = new Set();
+    const out = [];
+    for (const r of raw) {
+      if (!r?.id || !r?.poster_path) continue;
+      const it = normalizeItem(r);
+      const k = `${it.mediaType}-${it.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(it);
+      if (out.length >= 16) break;
+    }
+    return out;
+  }, [data]);
+
+  if (error) return <div className="st-wrap"><div className="st-err">{error}</div></div>;
   if (!data) return <Spinner label="Loading details…" />;
 
-  const cast = data.credits?.cast || [];
-  const trailer = (data.videos?.results || []).find((v) => v.site === 'YouTube' && v.type === 'Trailer');
-  const playServer = () => {
-    setPreferredServer(serverKey);
-    if (server.key === 'self-hosted' && selfHosted) {
-      playDirect({ url: getBase() + selfHosted.streamUrl, title, fileName: selfHosted.fileName, item });
-    } else playWithServer(item, server, { season: seasonN, episode: episodeN });
+  const logoPath = pickLogoPath(data);
+  const year = item.year;
+  const runtime = type === 'tv' ? '' : fmtRuntime(data.runtime);
+  const seasons = (data.seasons || []).filter((s) => s.season_number > 0);
+  const cert = certFromDetail(type, data);
+  const score = ratingText(data.vote_average);
+  const genres = data.genres || [];
+  const cast = (data.credits?.cast || []).slice(0, 20);
+  const director = (data.credits?.crew || []).find((c) => c.job === 'Director');
+  const creators = data.created_by || [];
+  const saved = inWatchlist?.(Number(id), type);
+
+  const playTarget = () => {
+    if (selfHosted?.streamUrl) {
+      playDirect({ url: selfHosted.streamUrl, title, item, fileName: selfHosted.fileName });
+      return;
+    }
+    playWithPreferred(item, { season: seasonN, episode: 1 });
   };
 
   return (
-    <div>
-      <section className="detail-hero">
-        <img className="bg" src={img(data.backdrop_path, 'w1280')} alt="" />
-        <div className="detail-grid">
-          <div className="detail-poster">{data.poster_path ? <img src={img(data.poster_path, 'w500')} alt={title} /> : null}</div>
-          <div className="detail">
-            <span className="hero-kicker">{type === 'tv' ? 'Series' : 'Movie'} · TMDB {id}{imdbId ? ` · ${imdbId}` : ''}</span>
-            <h1>{title}</h1>
-            <div className="metaline">
-              {year ? <span>{year}</span> : null}
-              {runtime ? <span>{fmtRuntime(runtime)}</span> : null}
-              {data.vote_average ? <span className="chip"><img src="./ratings/tmdb.png" alt="TMDB" />{Math.round(Number(data.vote_average) * 10)}% · {data.vote_count} votes</span> : null}
-              {data.genres?.map((g) => <span key={g.id} className="chip">{g.name}</span>)}
-            </div>
-            <RatingsPanel mediaType={type} tmdbId={Number(id)} imdbId={imdbId} tmdbRating={data.vote_average} />
-            {data.tagline ? <div style={{ fontStyle: 'italic', color: '#cbbcff' }}>“{data.tagline}”</div> : null}
-            <p className="overview">{data.overview}</p>
-            <div className="btnrow">
-              <button className="btn btn-play" onClick={playServer}><PlayGlyph /> Play · {server.name}</button>
-              {selfHosted && server.key !== 'self-hosted' ? (
-                <button className="btn btn-green" onClick={() => playDirect({ url: getBase() + selfHosted.streamUrl, title, fileName: selfHosted.fileName, item })}>▶ My Server Direct</button>
+    <div className="st-detail-page">
+      <section className="st-detail-hero">
+        {data.backdrop_path && (
+          <img className="st-detail-bg" src={img(data.backdrop_path, 'w1280')} alt="" />
+        )}
+        <div className="st-detail-scrim" />
+
+        <div className="st-detail-zones">
+          <div className="st-detail-left">
+            <button type="button" className="st-back-btn" onClick={onBack} aria-label="Back">
+              <ArrowLeftIcon size={18} />
+            </button>
+
+            {logoPath ? (
+              <img className="st-detail-logo" src={img(logoPath, 'w500')} alt={title} draggable={false} />
+            ) : (
+              <h1>{title}</h1>
+            )}
+
+            {data.tagline ? <div className="st-detail-tagline">{data.tagline}</div> : null}
+
+            <div className="st-detail-facts">
+              {score ? (
+                <span className="st-tmdb-pill">
+                  <TmdbLogo size="md" />
+                  <strong>{score}</strong>
+                </span>
               ) : null}
-              {trailer ? <a className="btn btn-ghost" href={`https://www.youtube.com/watch?v=${trailer.key}`} target="_blank" rel="noreferrer">Trailer</a> : null}
-              <button className={watchlisted ? 'btn btn-ghost' : 'btn btn-ghost'} onClick={async () => { onToggleWatchlist?.(item, watchlisted); await postWatchlist({ tmdbId: Number(id), mediaType: type, title, posterPath: data.poster_path, year }, watchlisted).catch(() => {}); }}>
-                {watchlisted ? '✓ In Library' : '+ Library'}
+              {year ? <span>{year}</span> : null}
+              {cert ? <span className="st-cert">{cert}</span> : null}
+              {runtime ? <span>{runtime}</span> : null}
+              {type === 'tv' && seasons.length > 0 ? (
+                <span>{seasons.length} Season{seasons.length === 1 ? '' : 's'}</span>
+              ) : null}
+            </div>
+
+            {data.overview ? (
+              <div className="st-overview-wrap">
+                <p className={`st-detail-overview${overviewOpen ? ' is-open' : ''}`}>{data.overview}</p>
+                {data.overview.length > 190 && (
+                  <button type="button" className="st-more-link" onClick={() => setOverviewOpen((v) => !v)}>
+                    {overviewOpen ? 'Less' : 'More'}
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {genres.length > 0 && (
+              <div className="st-detail-group">
+                <span className="st-group-label">GENRES</span>
+                <div className="st-chip-wrap">
+                  {genres.slice(0, 5).map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      className="st-chip-btn"
+                      onClick={() => openDiscoverGenre(type, g.id)}
+                    >
+                      {g.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(director || creators.length > 0) && (
+              <div className="st-detail-crew">
+                <span className="st-group-label">{director ? 'DIRECTOR' : 'CREATOR'}</span>
+                <div className="st-chip-wrap">
+                  {director ? (
+                    <button type="button" className="st-chip-btn" onClick={() => openPerson(director.id)}>
+                      {director.name}
+                    </button>
+                  ) : (
+                    creators.map((cr) => (
+                      <button key={cr.id} type="button" className="st-chip-btn" onClick={() => openPerson(cr.id)}>
+                        {cr.name}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="st-detail-actions">
+              <button type="button" className="st-btn st-btn-play" onClick={playTarget}>
+                <PlayIcon size={17} />
+                <span>{selfHosted ? 'Direct Play' : 'Play'}</span>
               </button>
+              <button
+                type="button"
+                className={`st-circle-btn${saved ? ' is-active' : ''}`}
+                onClick={() => onToggleWatchlist?.(item, saved)}
+                aria-label={saved ? 'In Library' : 'Add to Library'}
+                title={saved ? 'In Library' : 'Add to Library'}
+              >
+                <BookmarkIcon size={18} filled={saved} />
+              </button>
+              {trailer && (
+                <button type="button" className="st-btn st-btn-glass" onClick={() => setTrailerOpen(true)}>
+                  Trailer
+                </button>
+              )}
             </div>
           </div>
+
+          <aside className="st-glass-panel">
+            {type === 'tv' ? (
+              <>
+                <div className="st-panel-head">
+                  <h3>Episodes</h3>
+                  <select
+                    className="st-select is-sm"
+                    value={seasonN}
+                    onChange={(e) => setSeasonN(Number(e.target.value))}
+                    aria-label="Season"
+                  >
+                    {seasons.map((s) => (
+                      <option key={s.id || s.season_number} value={s.season_number}>
+                        Season {s.season_number}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="st-panel-body">
+                  {epLoading ? (
+                    <Spinner label="" />
+                  ) : episodes.length ? (
+                    episodes.map((ep) => {
+                      const hist = historyMap[`${seasonN}-${ep.episode_number}`];
+                      const pct = hist?.duration ? Math.min(100, Math.round((hist.progress / hist.duration) * 100)) : 0;
+                      return (
+                        <button
+                          key={ep.id || ep.episode_number}
+                          type="button"
+                          className="st-ep-row"
+                          onClick={() => playWithPreferred(item, { season: seasonN, episode: ep.episode_number })}
+                        >
+                          <div className="st-ep-still">
+                            {ep.still_path ? (
+                              <img src={img(ep.still_path, 'w300')} alt="" loading="lazy" />
+                            ) : (
+                              <span>S{seasonN}E{ep.episode_number}</span>
+                            )}
+                            {pct > 0 && <span className="st-ep-prog"><i style={{ width: `${pct}%` }} /></span>}
+                          </div>
+                          <div className="st-ep-copy">
+                            <div className="st-ep-title">
+                              <span className="st-ep-num">E{ep.episode_number}</span>
+                              {ep.name || `Episode ${ep.episode_number}`}
+                            </div>
+                            <div className="st-ep-meta">
+                              {ep.runtime ? `${ep.runtime}m` : ''}
+                              {ep.runtime && ep.air_date ? ' · ' : ''}
+                              {ep.air_date || ''}
+                            </div>
+                          </div>
+                          <span className="st-ep-play"><PlayIcon size={14} /></span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="st-panel-empty">No episodes available for this season.</div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="st-panel-head">
+                  <h3>Playback</h3>
+                </div>
+                <div className="st-panel-body st-movie-panel">
+                  <button
+                    type="button"
+                    className="st-stream-row is-primary"
+                    onClick={() => playWithPreferred(item, { season: 1, episode: 1 })}
+                  >
+                    <div>
+                      <div className="st-stream-name">Simplex Player</div>
+                      <div className="st-stream-sub">40+ servers · switch inside player</div>
+                    </div>
+                    <span className="st-ep-play is-green"><PlayIcon size={15} /></span>
+                  </button>
+
+                  {selfHosted?.streamUrl && (
+                    <button
+                      type="button"
+                      className="st-stream-row"
+                      onClick={() => playDirect({ url: selfHosted.streamUrl, title, item, fileName: selfHosted.fileName })}
+                    >
+                      <div>
+                        <div className="st-stream-name">My Server · Direct</div>
+                        <div className="st-stream-sub">{selfHosted.fileName}</div>
+                      </div>
+                      <span className="st-ep-play is-green"><PlayIcon size={15} /></span>
+                    </button>
+                  )}
+
+                  <div className="st-panel-facts">
+                    {data.status && <div><span>Status</span><strong>{data.status}</strong></div>}
+                    {data.original_language && <div><span>Language</span><strong>{data.original_language.toUpperCase()}</strong></div>}
+                    {data.release_date && <div><span>Released</span><strong>{data.release_date}</strong></div>}
+                  </div>
+                </div>
+              </>
+            )}
+          </aside>
         </div>
       </section>
 
-      {type === 'tv' && (
-        <>
-          <h2 className="section-title">Episodes <span className="hint">pick season &amp; episode — servers and addons follow</span></h2>
-          <div className="episodes">
-            <select className="season-sel" value={seasonN} onChange={(e) => { setSeasonN(Number(e.target.value)); setEpisodeN(1); }}>
-              {(data.seasons || []).filter((s) => s.season_number > 0 || s.episode_count > 1).map((s) => (
-                <option key={s.id} value={s.season_number}>Season {s.season_number}{s.name && s.season_number === 0 ? ` — ${s.name}` : ''}</option>
-              ))}
-            </select>
-            {episodes.map((e) => (
-              <button key={e.id || e.episode_number} className={`epbtn ${episodeN === e.episode_number ? 'on' : ''}`} onClick={() => setEpisodeN(e.episode_number)}>
-                E{e.episode_number} {e.name ? `· ${e.name}`.slice(0, 42) : ''}
-              </button>
-            ))}
-          </div>
-          {episodes.find((e) => e.episode_number === episodeN)?.overview ? (
-            <p style={{ padding: '10px 44px 0', color: 'var(--dim)', lineHeight: 1.65, maxWidth: 900 }}>{episodes.find((e) => e.episode_number === episodeN).overview}</p>
-          ) : null}
-        </>
-      )}
+      <div className="st-detail-sections">
+        {data.belongs_to_collection && (
+          <CollectionSection
+            collectionId={data.belongs_to_collection.id}
+            collectionName={data.belongs_to_collection.name}
+            currentId={id}
+            onOpen={openItem}
+          />
+        )}
 
-      <h2 className="section-title">Streams <span className="hint">from your addons — tap to play · server choice lives in the player</span></h2>
-      <div className="streams-wrap streams-single">
-        <div>
-          {streamsState === 'loading' ? <div className="note" style={{ padding: 6 }}>Asking your addons for streams…</div> : null}
-          {streamsState === 'empty' ? (
-            <div className="panel"><h3>No addon streams</h3><div className="note">No enabled addon returned a stream for this title/episode. Cinemeta is a catalog/metadata addon (no streams) — install a stream addon in <a href="#/addons" style={{ color: '#cbbcff' }}>Addons</a>, e.g. Torrentio or Comet. Press <b>Play</b> above — the player lets you switch embed servers anytime.</div></div>
-          ) : (
-            <div className="stream-list">
-              {streams.map((s, i) => (
-                <button key={i} className="stream" onClick={() => s.url && playDirect({ url: s.url, title: s.title || s.name || title, item, headers: s.behaviorHints?.proxyHeaders })} disabled={!s.url && !s.externalUrl}>
-                  <span className="badge">{s.infoHash ? '🧲' : s.externalUrl ? '↗' : '▶'}</span>
-                  <span>
-                    <span className="t">{s.name || ''}{s.name && s.title ? '\n' : ''}{s.title || ''}</span>
-                    <span className="s">{s.addonName}{s.description ? ` · ${s.description}` : ''}{s.infoHash ? ' · torrent — open in your torrent client / external player' : ''}{s.externalUrl ? ' · external service' : ''}</span>
-                  </span>
-                  <span className="q">
-                    <span className={s.url ? 'chip green' : 'chip purple'}>{qualityOf(s)}</span>
-                    {s.url ? <span className="chip gold">Direct Play</span> : null}
-                  </span>
+        {cast.length > 0 && (
+          <section className="st-section">
+            <div className="st-section-head">
+              <h2>Cast</h2>
+            </div>
+            <div className="st-cast-rail">
+              {cast.map((c) => (
+                <button
+                  key={c.credit_id || c.id}
+                  type="button"
+                  className="st-cast-card"
+                  onClick={() => openPerson(c.id)}
+                >
+                  <div className="st-cast-face">
+                    {c.profile_path ? (
+                      <img src={img(c.profile_path, 'w185')} alt={c.name} loading="lazy" />
+                    ) : (
+                      <span className="st-poster-fallback">{(c.name || '?').slice(0, 2).toUpperCase()}</span>
+                    )}
+                  </div>
+                  <div className="st-cast-name">{c.name}</div>
+                  {c.character ? <div className="st-cast-role">{c.character}</div> : null}
                 </button>
               ))}
             </div>
-          )}
-        </div>
+          </section>
+        )}
+
+        {similar.length > 0 && (
+          <section className="st-section">
+            <div className="st-section-head">
+              <h2>More Like This</h2>
+            </div>
+            <div className="st-scroller is-flush">
+              {similar.map((it) => (
+                <PosterCard
+                  key={`${it.mediaType}-${it.id}`}
+                  item={it}
+                  variant="grid"
+                  onOpen={openItem}
+                  onPlay={playWithPreferred}
+                />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
-      {cast.length > 0 && (
-        <>
-          <h2 className="section-title">Cast</h2>
-          <div className="castrow">
-            {cast.slice(0, 18).map((c) => (
-              <div className="person" key={c.credit_id || c.id}>
-                <div className="face">{c.profile_path ? <img src={img(c.profile_path, 'w185')} alt={c.name} loading="lazy" /> : null}</div>
-                <b>{c.name}</b><span>{c.character}</span>
-              </div>
-            ))}
+      {trailerOpen && trailer && (
+        <div className="st-modal-backdrop" onClick={() => setTrailerOpen(false)}>
+          <div className="st-trailer-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="st-trailer-head">
+              <span>{title} — Trailer</span>
+              <button type="button" className="st-icon-btn" onClick={() => setTrailerOpen(false)} aria-label="Close trailer">
+                <CloseIcon size={16} />
+              </button>
+            </div>
+            <div className="st-trailer-frame">
+              <iframe
+                src={`https://www.youtube.com/embed/${trailer.key}?autoplay=1&rel=0&modestbranding=1`}
+                title={`${title} Trailer`}
+                allow={IFRAME_ALLOW}
+                allowFullScreen
+              />
+            </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
