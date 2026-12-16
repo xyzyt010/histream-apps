@@ -15,6 +15,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         AndroidStoreHost.context = applicationContext
+        AndroidStoreHost.activity = this
         setContent { SimplexNuvioApp() }
     }
 }

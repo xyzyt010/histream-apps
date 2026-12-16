@@ -1,9 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Hls from 'hls.js';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { getLiveChannels, getLiveMeta } from '../lib/api.js';
-import { IFRAME_ALLOW } from '../lib/servers.js';
 import { Spinner } from '../components/PosterCard.jsx';
-import { CloseIcon, SearchIcon } from '../components/Icons.jsx';
+import { SearchIcon } from '../components/Icons.jsx';
 
 const FAV_KEY = 'simplex_live_favs';
 function loadFavs() {
@@ -19,7 +17,7 @@ function toYouTubeEmbed(url) {
   return m ? `https://www.youtube.com/embed/${m[1]}?autoplay=1&rel=0` : url;
 }
 
-export default function Live() {
+export default function Live({ onPlayChannel }) {
   const [channels, setChannels] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -32,10 +30,6 @@ export default function Live() {
   const [source, setSource] = useState('all');
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState(loadFavs);
-  const [active, setActive] = useState(null);
-  const [streamIdx, setStreamIdx] = useState(0);
-  const [playerErr, setPlayerErr] = useState('');
-  const videoRef = useRef(null);
 
   useEffect(() => {
     getLiveMeta()
@@ -82,31 +76,6 @@ export default function Live() {
     () => (category === 'favorites' ? channels.filter((c) => favorites.includes(c.id)) : channels),
     [channels, favorites, category],
   );
-
-  const streams = active?.streams?.length ? active.streams : active ? [{ url: active.primaryStream }] : [];
-  const streamUrl = streams[Math.min(streamIdx, streams.length - 1)]?.url || active?.primaryStream || '';
-  const isYt = active ? (active.source === 'youtube' || isYouTubeUrl(streamUrl)) : false;
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!active || isYt || !video || !streamUrl) return undefined;
-    setPlayerErr('');
-    let hls = null;
-    if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true });
-      hls.loadSource(streamUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_e, d) => {
-        if (d?.fatal) setPlayerErr('Channel stream failed to start.');
-      });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = streamUrl;
-    } else {
-      setPlayerErr('Stream format unsupported in this browser.');
-    }
-    video.play?.().catch(() => {});
-    return () => { try { hls?.destroy(); } catch {} };
-  }, [active?.id, streamUrl, isYt]);
 
   return (
     <div className="st-wrap">
@@ -169,8 +138,8 @@ export default function Live() {
                   className="st-live-card"
                   role="button"
                   tabIndex={0}
-                  onClick={() => { setActive(ch); setStreamIdx(0); setPlayerErr(''); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(ch); setStreamIdx(0); } }}
+                  onClick={() => onPlayChannel?.(ch, ch.primaryStream || ch.streams?.[0]?.url || '')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPlayChannel?.(ch, ch.primaryStream || ch.streams?.[0]?.url || ''); } }}
                 >
                   <div className="st-live-logo">
                     {ch.logo ? (
@@ -213,26 +182,6 @@ export default function Live() {
         <div className="st-empty">No live channels matched.</div>
       )}
 
-      {active && (
-        <div className="st-modal-backdrop" onClick={() => setActive(null)}>
-          <div className="st-trailer-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="st-trailer-head">
-              <span>{active.name}</span>
-              <button type="button" className="st-icon-btn" onClick={() => setActive(null)} aria-label="Close channel">
-                <CloseIcon size={16} />
-              </button>
-            </div>
-            <div className="st-trailer-frame">
-              {isYt ? (
-                <iframe src={toYouTubeEmbed(streamUrl)} title={active.name} allow={IFRAME_ALLOW} allowFullScreen />
-              ) : (
-                <video ref={videoRef} controls playsInline autoPlay style={{ width: '100%', height: '100%', background: '#000' }} />
-              )}
-            </div>
-            {playerErr ? <div className="st-err" style={{ margin: 12 }}>{playerErr}</div> : null}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

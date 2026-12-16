@@ -136,21 +136,7 @@ fun PlayerScreen(
     val d = detail
     val item = session.item
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape, color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.size(38.dp).clickable { onClose() },
-            ) { Box(contentAlignment = Alignment.Center) { BackChevron(MaterialTheme.colorScheme.onBackground) } }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(d?.title?.ifBlank { session.title } ?: session.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Now playing | ${server?.name ?: "Simplex"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
             // ---- 1. Player at the top (16:9), YouTube-style ----
             Box(
@@ -179,7 +165,14 @@ fun PlayerScreen(
 
             // ---- 2. Title + meta (pipes, never dots) ----
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(d?.title?.ifBlank { session.title } ?: session.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape, color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.size(38.dp).clickable { onClose() },
+                    ) { Box(contentAlignment = Alignment.Center) { BackChevron(MaterialTheme.colorScheme.onBackground) } }
+                    Spacer(Modifier.width(12.dp))
+                    Text(d?.title?.ifBlank { session.title } ?: session.title, Modifier.weight(1f), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     var firstMeta = true

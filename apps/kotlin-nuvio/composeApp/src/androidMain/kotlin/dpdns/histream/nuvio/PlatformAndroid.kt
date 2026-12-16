@@ -14,7 +14,11 @@ import java.net.URL
 /** Set by MainActivity before setContent. */
 object AndroidStoreHost {
     lateinit var context: Context
+    var activity: android.app.Activity? = null
 }
+
+fun hostActivity(): android.app.Activity? =
+    AndroidStoreHost.activity ?: (AndroidStoreHost.context as? android.app.Activity)
 
 private class AndroidStore(context: Context) : KeyValueStore {
     private val prefs = context.getSharedPreferences("histream_nuvio", Context.MODE_PRIVATE)
@@ -58,7 +62,7 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
 actual fun urlHost(url: String): String = Uri.parse(url).host ?: ""
 
 actual fun setPlayerFullscreen(active: Boolean) {
-    val activity = AndroidStoreHost.context as? android.app.Activity ?: return
+    val activity = hostActivity() ?: return
     activity.requestedOrientation = if (active) {
         android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     } else {

@@ -306,9 +306,10 @@ export default function Detail({
                             </div>
                             <div className="st-ep-meta">
                               {ep.runtime ? `${ep.runtime}m` : ''}
-                              {ep.runtime && ep.air_date ? ' · ' : ''}
+                              {ep.runtime && ep.air_date ? ' | ' : ''}
                               {ep.air_date || ''}
                             </div>
+                            {ep.overview ? <div className="st-ep-overview">{ep.overview}</div> : null}
                           </div>
                           <span className="st-ep-play"><PlayIcon size={14} /></span>
                         </button>

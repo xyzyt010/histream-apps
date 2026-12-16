@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   deleteHistory,
   getHeroCompactMeta,
@@ -19,6 +19,8 @@ export default function Home({ openItem, playItem, refreshKey }) {
   const [rows, setRows] = useState([]);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const dragRef = useRef(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -81,10 +83,15 @@ export default function Home({ openItem, playItem, refreshKey }) {
   }, [refreshKey]);
 
   useEffect(() => {
-    if (heroItems.length < 2) return undefined;
-    const t = setInterval(() => setHi((v) => (v + 1) % heroItems.length), 9000);
-    return () => clearInterval(t);
-  }, [heroItems.length]);
+    if (heroItems.length < 2 || heroPaused) return undefined;
+    const t = setTimeout(() => setHi((v) => (v + 1) % heroItems.length), 7000);
+    return () => clearTimeout(t);
+  }, [heroItems.length, hi, heroPaused]);
+
+  const heroStep = (d) => {
+    if (heroItems.length < 2) return;
+    setHi((v) => (v + d + heroItems.length) % heroItems.length);
+  };
 
   const removeHistoryItem = async (item) => {
     setHistory((prev) => prev.filter((x) => !(x.id === item.id && x.mediaType === item.mediaType)));
@@ -105,9 +112,25 @@ export default function Home({ openItem, playItem, refreshKey }) {
   return (
     <div className="st-board">
       {hero && (
-        <section className="st-hero">
+        <section
+          className="st-hero"
+          onPointerDown={(e) => { dragRef.current = e.clientX; setHeroPaused(true); }}
+          onPointerUp={(e) => {
+            const startX = dragRef.current;
+            dragRef.current = null;
+            setHeroPaused(false);
+            if (startX == null) return;
+            const dx = e.clientX - startX;
+            if (dx > 45) heroStep(-1);
+            else if (dx < -45) heroStep(1);
+          }}
+          onPointerCancel={() => { dragRef.current = null; setHeroPaused(false); }}
+          onPointerEnter={() => setHeroPaused(true)}
+          onPointerLeave={() => setHeroPaused(false)}
+        >
           <img
             key={hero.backdropPath}
+            draggable={false}
             className="st-hero-bg"
             src={img(hero.backdropPath, 'w1280')}
             alt=""
@@ -160,7 +183,15 @@ export default function Home({ openItem, playItem, refreshKey }) {
                     onClick={() => setHi(idx)}
                     aria-label={it.title}
                     aria-selected={idx === hi}
-                  />
+                  >
+                    {idx === hi ? (
+                      <span
+                        key={`${it.id}-${hi}`}
+                        className={`st-hero-dot-fill${heroPaused ? ' is-paused' : ''}`}
+                        style={{ animationDuration: '7s' }}
+                      />
+                    ) : null}
+                  </button>
                 ))}
               </div>
             </>

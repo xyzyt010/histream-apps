@@ -160,6 +160,17 @@ export default function App() {
     });
   }, []);
 
+  const playLive = useCallback((channel, url) => {
+    setPlayerSession({
+      item: { id: 0, mediaType: 'movie', title: channel.name, posterPath: channel.logo || null },
+      title: channel.name,
+      mode: 'direct',
+      directUrl: url,
+      season: 1,
+      episode: 1,
+    });
+  }, []);
+
   const submitSearch = (e) => {
     e?.preventDefault();
     const q = searchDraft.trim();
@@ -202,6 +213,7 @@ export default function App() {
 
   const { parts, params } = route;
   const page = parts[0] || 'board';
+  const hideTopbar = page === 'detail' || page === 'person';
   const isNav = (name) => (page === name || (name === 'board' && page === '') ? ' on' : '');
 
   let content = null;
@@ -263,7 +275,7 @@ export default function App() {
       />
     );
   } else if (page === 'live') {
-    content = <Live />;
+    content = <Live onPlayChannel={playLive} />;
   } else if (page === 'settings') {
     content = (
       <Settings
@@ -309,6 +321,7 @@ export default function App() {
       </aside>
 
       <div className="st-content">
+        {!hideTopbar && (
         <header className="st-topbar">
           <a className="st-mobile-brand" href="#/" aria-label="Simplex Home">
             <span className="st-logo-tile is-sm"><BrandMark /></span>
@@ -370,6 +383,7 @@ export default function App() {
             </a>
           </div>
         </header>
+        )}
 
         <main className="st-main">{content}</main>
       </div>

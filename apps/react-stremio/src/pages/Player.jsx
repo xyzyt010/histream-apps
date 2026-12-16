@@ -31,6 +31,8 @@ export default function Player({ session, onClose, preferredServer, setPreferred
   const activeUrl = mode === 'direct'
     ? (/^https?:\/\//.test(directUrl || '') ? directUrl : `${SIMPLEX_BASE}${directUrl || ''}`)
     : embedUrl;
+  const ytId = mode === 'direct' ? (String(activeUrl || '').match(/(?:v=|\/live\/|youtu\.be\/|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{6,})/)?.[1] || '') : '';
+  const ytUrl = ytId ? `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0` : '';
 
   useEffect(() => {
     setLoadErr('');
@@ -57,7 +59,7 @@ export default function Player({ session, onClose, preferredServer, setPreferred
       hls.loadSource(activeUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.ERROR, (_e, d) => {
-        if (d?.fatal) setLoadErr('Direct playback failed in-browser. Try another server.');
+        if (d?.fatal) setLoadErr('Stream failed to start. Try another channel or server.');
       });
     } else {
       video.src = activeUrl;
@@ -122,11 +124,11 @@ export default function Player({ session, onClose, preferredServer, setPreferred
 
       </div>
 
-      {mode === 'embed' ? (
-        embedUrl ? (
+      {mode === 'embed' || ytUrl ? (
+        (mode === 'embed' ? embedUrl : ytUrl) ? (
           <iframe
-            key={embedUrl}
-            src={embedUrl}
+            key={mode === 'embed' ? embedUrl : ytUrl}
+            src={mode === 'embed' ? embedUrl : ytUrl}
             title={title}
             allow={IFRAME_ALLOW}
             allowFullScreen

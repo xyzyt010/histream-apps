@@ -41,7 +41,7 @@ actual fun PlatformWebPlayer(url: String, modifier: Modifier) {
                             holder.webViewRef = this@apply
                             // Iframe's own fullscreen button: rotate device to
                             // landscape + go immersive automatically.
-                            val activity = ctx as? android.app.Activity
+                            val activity = hostActivity() ?: (ctx as? android.app.Activity)
                             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             activity?.window?.let { win ->
@@ -56,7 +56,7 @@ actual fun PlatformWebPlayer(url: String, modifier: Modifier) {
                         }
                         override fun onHideCustomView() {
                             val cb = holder.callback
-                            val activity = ctx as? android.app.Activity
+                            val activity = hostActivity() ?: (ctx as? android.app.Activity)
                             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                             activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             activity?.window?.let { win ->
