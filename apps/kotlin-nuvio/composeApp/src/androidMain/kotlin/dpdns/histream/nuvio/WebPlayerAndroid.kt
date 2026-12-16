@@ -39,12 +39,30 @@ actual fun PlatformWebPlayer(url: String, modifier: Modifier) {
                         override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
                             holder.callback = callback
                             holder.webViewRef = this@apply
+                            // Iframe's own fullscreen button: rotate device to
+                            // landscape + go immersive automatically.
+                            val activity = ctx as? android.app.Activity
+                            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            activity?.window?.let { win ->
+                                androidx.core.view.WindowCompat.getInsetsController(win, win.decorView).apply {
+                                    hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                                    systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                }
+                            }
                             removeAllViews()
                             addView(view, FrameLayout.LayoutParams(-1, -1))
                             this@apply.visibility = View.GONE
                         }
                         override fun onHideCustomView() {
                             val cb = holder.callback
+                            val activity = ctx as? android.app.Activity
+                            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            activity?.window?.let { win ->
+                                androidx.core.view.WindowCompat.getInsetsController(win, win.decorView)
+                                    .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                            }
                             removeAllViews()
                             holder.webViewRef?.visibility = View.VISIBLE
                             if (childCount == 0) holder.webViewRef?.let { addView(it) }

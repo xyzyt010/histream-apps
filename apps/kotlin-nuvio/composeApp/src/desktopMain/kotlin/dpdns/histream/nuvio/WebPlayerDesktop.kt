@@ -34,7 +34,7 @@ actual fun PlatformWebPlayer(url: String, modifier: Modifier) {
             }
         } catch (t: Throwable) {
             // JavaFX toolkit unavailable (headless/no GTK): never crash composition.
-            val label = javax.swing.JLabel("Web player unavailable here — use “Open externally” below.", javax.swing.SwingConstants.CENTER)
+            val label = javax.swing.JLabel("Web player unavailable here.", javax.swing.SwingConstants.CENTER)
             label.foreground = java.awt.Color(0xCC, 0xCC, 0xCC)
             label.background = java.awt.Color.BLACK
             label.isOpaque = true

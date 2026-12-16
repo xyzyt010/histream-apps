@@ -273,9 +273,9 @@ fun PlayTriangle(size: Dp, color: Color) {
 }
 
 @Composable
-fun PlayPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun PlayPill(text: String, modifier: Modifier = Modifier, height: Dp = 52.dp, onClick: () -> Unit) {
     Button(
-        onClick = onClick, modifier = modifier.height(52.dp),
+        onClick = onClick, modifier = modifier.height(height),
         shape = CtaShape,
         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5F7F8), contentColor = Color(0xFF0D0D0D)),
         contentPadding = PaddingValues(horizontal = 28.dp),
@@ -287,9 +287,9 @@ fun PlayPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-fun GhostPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun GhostPill(text: String, modifier: Modifier = Modifier, height: Dp = 52.dp, onClick: () -> Unit) {
     OutlinedButton(
-        onClick = onClick, modifier = modifier.height(52.dp), shape = CtaShape,
+        onClick = onClick, modifier = modifier.height(height), shape = CtaShape,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.35f), contentColor = Color.White),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
         contentPadding = PaddingValues(horizontal = 24.dp),

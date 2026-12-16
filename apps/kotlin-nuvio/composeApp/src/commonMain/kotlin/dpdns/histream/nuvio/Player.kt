@@ -125,20 +125,9 @@ fun PlayerScreen(
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(resolveError ?: "Nothing to play", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
             }
-            Surface(
-                shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
-                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(42.dp).clickable { fullscreen = false },
-            ) { Box(contentAlignment = Alignment.Center) { BackChevron(Color.White) } }
-            Surface(
-                shape = RoundedCornerShape(10.dp), color = Color.Black.copy(alpha = 0.6f),
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(14.dp).clickable { fullscreen = false },
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ShrinkIcon(Color.White)
-                    Spacer(Modifier.width(7.dp))
-                    Text("Exit fullscreen", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                }
-            }
+            // No visible chrome over fullscreen video: an invisible top-left
+            // tap zone exits (same spot as the embed's own exit-fullscreen tap).
+            Box(Modifier.align(Alignment.TopStart).size(64.dp).clickable { fullscreen = false })
         }
         return
     }
@@ -148,6 +137,20 @@ fun PlayerScreen(
     val item = session.item
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape, color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.size(38.dp).clickable { onClose() },
+            ) { Box(contentAlignment = Alignment.Center) { BackChevron(MaterialTheme.colorScheme.onBackground) } }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(d?.title?.ifBlank { session.title } ?: session.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Now playing | ${server?.name ?: "Simplex"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
             // ---- 1. Player at the top (16:9), YouTube-style ----
             Box(
@@ -166,27 +169,17 @@ fun PlayerScreen(
                         Text(resolveError ?: "This server has no stream for this title. Pick another server below.", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
                     }
                 }
-                Surface(
-                    shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(10.dp).size(40.dp).clickable { onClose() },
-                ) { Box(contentAlignment = Alignment.Center) { BackChevron(Color.White) } }
+                // Invisible fallback tap zone over the embed's bottom-right
+                // corner: tapping there (where the iframe fullscreen button
+                // sits) rotates to landscape fullscreen. No visible chrome.
                 if (webUrl.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp), color = Color.Black.copy(alpha = 0.62f),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).clickable { fullscreen = true },
-                    ) {
-                        Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ExpandIcon(Color.White)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Fullscreen", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        }
-                    }
+                    Box(Modifier.align(Alignment.BottomEnd).size(64.dp).clickable { fullscreen = true })
                 }
             }
 
             // ---- 2. Title + meta (pipes, never dots) ----
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(d?.title?.ifBlank { session.title } ?: session.title, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(d?.title?.ifBlank { session.title } ?: session.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     var firstMeta = true
@@ -223,20 +216,13 @@ fun PlayerScreen(
                             Text("⌄", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    if (webUrl.isNotBlank()) {
-                        Surface(
-                            shape = PillShape, color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.clickable { openExternal(webUrl) },
-                        ) {
-                            Text("Open externally ↗", Modifier.padding(horizontal = 16.dp, vertical = 11.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
                 }
-                Text("Server", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
 
-                // ---- Overview ----
+                // ---- Overview (YouTube-style description card) ----
                 if (!d?.overview.isNullOrBlank()) {
                     Spacer(Modifier.height(14.dp))
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
                     Text(
                         d!!.overview, fontSize = 14.sp, lineHeight = 20.sp,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
@@ -247,7 +233,6 @@ fun PlayerScreen(
                         Text("Read more", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.clickable { overviewExpanded = true }.padding(top = 4.dp))
                     }
-                }
                 if (!d?.genres.isNullOrEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -257,6 +242,9 @@ fun PlayerScreen(
                             }
                         }
                     }
+                }
+                    } // overview card column
+                    } // overview card surface
                 }
             }
 
@@ -422,29 +410,4 @@ private fun PlayerEpisodeRow(ep: Episode, current: Boolean, onPlay: () -> Unit) 
     }
 }
 
-@Composable
-private fun ExpandIcon(color: Color) {
-    Canvas(Modifier.size(16.dp)) {
-        val w = size.width; val h = size.height; val sw = 1.8.dp.toPx(); val a = w * 0.34f
-        drawLine(color, Offset(w * 0.12f, h * 0.36f), Offset(w * 0.12f, h * 0.12f), sw)
-        drawLine(color, Offset(w * 0.12f, h * 0.12f), Offset(w * 0.36f, h * 0.12f), sw)
-        drawLine(color, Offset(w * 0.64f, h * 0.12f), Offset(w * 0.88f, h * 0.12f), sw)
-        drawLine(color, Offset(w * 0.88f, h * 0.12f), Offset(w * 0.88f, h * 0.36f), sw)
-        drawLine(color, Offset(w * 0.88f, h * 0.64f), Offset(w * 0.88f, h * 0.88f), sw)
-        drawLine(color, Offset(w * 0.88f, h * 0.88f), Offset(w * 0.64f, h * 0.88f), sw)
-        drawLine(color, Offset(w * 0.36f, h * 0.88f), Offset(w * 0.12f, h * 0.88f), sw)
-        drawLine(color, Offset(w * 0.12f, h * 0.88f), Offset(w * 0.12f, h * 0.64f), sw)
-        @Suppress("UNUSED_EXPRESSION") a
-    }
-}
 
-@Composable
-private fun ShrinkIcon(color: Color) {
-    Canvas(Modifier.size(16.dp)) {
-        val w = size.width; val h = size.height; val sw = 1.8.dp.toPx()
-        drawLine(color, Offset(w * 0.36f, h * 0.12f), Offset(w * 0.12f, h * 0.12f), sw)
-        drawLine(color, Offset(w * 0.12f, h * 0.12f), Offset(w * 0.12f, h * 0.36f), sw)
-        drawLine(color, Offset(w * 0.64f, h * 0.88f), Offset(w * 0.88f, h * 0.88f), sw)
-        drawLine(color, Offset(w * 0.88f, h * 0.88f), Offset(w * 0.88f, h * 0.64f), sw)
-    }
-}

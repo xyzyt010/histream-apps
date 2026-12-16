@@ -57,7 +57,7 @@ export default function Player({ session, onClose, preferredServer, setPreferred
       hls.loadSource(activeUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.ERROR, (_e, d) => {
-        if (d?.fatal) setLoadErr('Direct playback failed in-browser. Try Open externally.');
+        if (d?.fatal) setLoadErr('Direct playback failed in-browser. Try another server.');
       });
     } else {
       video.src = activeUrl;
@@ -120,11 +120,6 @@ export default function Player({ session, onClose, preferredServer, setPreferred
           </select>
         )}
 
-        {activeUrl ? (
-          <a className="st-player-ext" href={activeUrl} target="_blank" rel="noreferrer">
-            Open externally ↗
-          </a>
-        ) : null}
       </div>
 
       {mode === 'embed' ? (
@@ -136,7 +131,7 @@ export default function Player({ session, onClose, preferredServer, setPreferred
             allow={IFRAME_ALLOW}
             allowFullScreen
             referrerPolicy="origin"
-            onError={() => setLoadErr('This server did not load. Switch server above or open externally.')}
+            onError={() => setLoadErr('This server did not load. Switch server above.')}
           />
         ) : (
           <div className="st-player-fallback">No stream URL for {server?.name}.</div>
@@ -148,7 +143,6 @@ export default function Player({ session, onClose, preferredServer, setPreferred
       {loadErr ? (
         <div className="st-player-toast">
           {loadErr}
-          {activeUrl ? <a href={activeUrl} target="_blank" rel="noreferrer">Open externally ↗</a> : null}
         </div>
       ) : null}
     </div>

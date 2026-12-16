@@ -10,7 +10,7 @@ import {
 } from '../lib/api.js';
 import { BoardRow, Spinner } from '../components/PosterCard.jsx';
 import { TmdbLogo } from '../components/TmdbLogo.jsx';
-import { ChevronLeftIcon, ChevronRightIcon, PlayIcon } from '../components/Icons.jsx';
+import { PlayIcon } from '../components/Icons.jsx';
 
 export default function Home({ openItem, playItem, refreshKey }) {
   const [heroItems, setHeroItems] = useState([]);
@@ -151,22 +151,6 @@ export default function Home({ openItem, playItem, refreshKey }) {
 
           {heroItems.length > 1 && (
             <>
-              <button
-                type="button"
-                className="st-hero-arrow left"
-                onClick={() => setHi((v) => (v - 1 + heroItems.length) % heroItems.length)}
-                aria-label="Previous featured title"
-              >
-                <ChevronLeftIcon size={18} />
-              </button>
-              <button
-                type="button"
-                className="st-hero-arrow right"
-                onClick={() => setHi((v) => (v + 1) % heroItems.length)}
-                aria-label="Next featured title"
-              >
-                <ChevronRightIcon size={18} />
-              </button>
               <div className="st-hero-dots" role="tablist" aria-label="Featured titles">
                 {heroItems.map((it, idx) => (
                   <button

@@ -13,6 +13,7 @@
   --panel: rgba(12, 11, 17, 0.64);
   --rail-w: 5.5rem;
   --topbar-h: 4.8rem;
+  --topbar-total: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
   --radius: 0.75rem;
 }
 
@@ -170,8 +171,9 @@ input, select {
   position: sticky;
   top: 0;
   z-index: 50;
-  height: var(--topbar-h);
+  height: var(--topbar-total);
   padding: 0 2rem;
+  padding-top: env(safe-area-inset-top, 0px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -383,7 +385,7 @@ input, select {
   display: flex;
   align-items: flex-end;
   overflow: hidden;
-  margin-top: calc(var(--topbar-h) * -1);
+  margin-top: calc(var(--topbar-total) * -1);
 }
 
 .st-hero-bg {
@@ -451,7 +453,7 @@ input, select {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  margin-top: 1.25rem;
+  margin-top: 1rem;
 }
 
 .st-btn {
@@ -459,10 +461,10 @@ input, select {
   align-items: center;
   justify-content: center;
   gap: 0.55rem;
-  height: 2.85rem;
-  padding: 0 1.45rem;
+  height: 2.5rem;
+  padding: 0 1.2rem;
   border-radius: 999px;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 600;
   transition: transform 0.12s ease, filter 0.15s ease, background 0.15s ease;
 }
@@ -491,37 +493,6 @@ input, select {
   background: rgba(255, 255, 255, 0.2);
 }
 
-.st-hero-arrow {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 4;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  background: rgba(12, 11, 17, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  opacity: 0;
-  transition: opacity 0.2s, background 0.15s;
-}
-
-.st-hero:hover .st-hero-arrow {
-  opacity: 1;
-}
-
-.st-hero-arrow:hover {
-  background: rgba(12, 11, 17, 0.85);
-}
-
-.st-hero-arrow.left {
-  left: 1rem;
-}
-
-.st-hero-arrow.right {
-  right: 1rem;
-}
 
 .st-hero-dots {
   position: absolute;
@@ -896,7 +867,7 @@ input, select {
 
 .st-preview-panel {
   position: sticky;
-  top: calc(var(--topbar-h) + 0.75rem);
+  top: calc(var(--topbar-total) + 0.75rem);
   border-radius: 1.4rem;
   overflow: hidden;
   background: var(--panel);
@@ -1064,8 +1035,8 @@ input, select {
 .st-detail-hero {
   position: relative;
   min-height: 540px;
-  margin-top: calc(var(--topbar-h) * -1);
-  padding: calc(var(--topbar-h) + 1.25rem) 3rem 2.5rem;
+  margin-top: calc(var(--topbar-total) * -1);
+  padding: calc(var(--topbar-total) + 1.25rem) 3rem 2.5rem;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -1956,7 +1927,7 @@ input, select {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 1.15rem;
+  padding: calc(env(safe-area-inset-top, 0px) + 0.75rem) 1.15rem 0.75rem;
   background: linear-gradient(180deg, rgba(12, 11, 17, 0.94) 0%, rgba(12, 11, 17, 0.7) 100%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-wrap: wrap;
@@ -2134,7 +2105,7 @@ input, select {
   }
   .st-content {
     margin-left: 0;
-    padding-bottom: 5.2rem;
+    padding-bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px));
   }
   .st-mobile-brand {
     display: flex;
@@ -2142,6 +2113,7 @@ input, select {
   }
   .st-topbar {
     padding: 0 0.95rem;
+    padding-top: env(safe-area-inset-top, 0px);
     gap: 0.7rem;
   }
   .st-hero {
@@ -2171,7 +2143,7 @@ input, select {
     padding: 0.65rem 1rem 2rem;
   }
   .st-detail-hero {
-    padding: calc(var(--topbar-h) + 0.85rem) 1.15rem 1.75rem;
+    padding: calc(var(--topbar-total) + 0.85rem) 1.15rem 1.75rem;
   }
   .st-detail-sections {
     padding: 1.4rem 1.15rem 1rem;
@@ -2193,14 +2165,12 @@ input, select {
     right: 0;
     bottom: 0;
     z-index: 80;
-    height: calc(4.3rem + env(safe-area-inset-bottom));
-    padding: 0.35rem 0.5rem env(safe-area-inset-bottom);
-    background: rgba(12, 11, 17, 0.92);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 1.1rem 0.5rem calc(env(safe-area-inset-bottom, 0px) + 0.55rem);
+    background: linear-gradient(180deg, rgba(12, 11, 17, 0) 0%, rgba(12, 11, 17, 0.45) 38%, rgba(12, 11, 17, 0.88) 100%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-around;
   }
   .st-mob-tab {
@@ -2211,6 +2181,7 @@ input, select {
     color: rgba(255, 255, 255, 0.56);
     font-size: 0.68rem;
     font-weight: 500;
+    line-height: 1.25;
     padding: 0.3rem 0.6rem;
   }
   .st-mob-tab.on {

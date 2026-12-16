@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -188,7 +190,7 @@ fun SimplexNuvioApp() {
                         is Screen.Profile -> ProfileScreen(api, store, preferredServer, ::setPreferred, { dataTick++ }) { reportDock(it) }
                     }
                 }
-                BottomNav(screen, dockCollapsed) { target ->
+                BottomNav(screen) { target ->
                     goRoot(
                         when (target) {
                             Screen.Search -> Screen.Search
@@ -210,24 +212,13 @@ fun SimplexNuvioApp() {
     }
 }
 
-// ---- floating pill bottom nav — morphs like real Nuvio ------------------------
-// At rest (top of page): wide pill, icons + labels, selected tab in a tall pill
-// (Profile shows an avatar circle). While scrolling down it shrinks to an
-// icons-only pill and labels fade out; scrolling back to top expands it again.
+// ---- bottom dock: STATIC compact icons-only pill ------------------------------
+// Fixed small size (never grows/shrinks on scroll). Selected tab gets a pill
+// highlight; Profile selected shows an avatar circle.
 @Composable
-private fun BottomNav(current: Screen, collapsed: Boolean, onSelect: (Screen) -> Unit) {
-    val labelFraction by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (collapsed) 0f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(280),
-        label = "dockLabels",
-    )
-    val sideInset by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (collapsed) 74.dp else 14.dp,
-        animationSpec = androidx.compose.animation.core.tween(280),
-        label = "dockInset",
-    )
+private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
     Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp, top = 4.dp),
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 14.dp, top = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -235,16 +226,16 @@ private fun BottomNav(current: Screen, collapsed: Boolean, onSelect: (Screen) ->
             color = Color(0xFF1C1C1E).copy(alpha = 0.94f),
             shadowElevation = 12.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-            modifier = Modifier.padding(horizontal = sideInset).widthIn(max = 520.dp).fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = 72.dp).widthIn(max = 340.dp).fillMaxWidth(),
         ) {
             Row(
                 Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                NavItem("Home", NavKind.Home, current is Screen.Home || current is Screen.Detail || current is Screen.Person || current is Screen.Browse || current is Screen.GenreBrowse, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Home) }
-                NavItem("Search", NavKind.Search, current is Screen.Search, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Search) }
-                NavItem("Library", NavKind.Library, current is Screen.Library, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Library) }
-                NavItem("Profile", NavKind.Profile, current is Screen.Profile, labelFraction, Modifier.weight(1f)) { onSelect(Screen.Profile) }
+                NavItem("Home", NavKind.Home, current is Screen.Home || current is Screen.Detail || current is Screen.Person || current is Screen.Browse || current is Screen.GenreBrowse, Modifier.weight(1f)) { onSelect(Screen.Home) }
+                NavItem("Search", NavKind.Search, current is Screen.Search, Modifier.weight(1f)) { onSelect(Screen.Search) }
+                NavItem("Library", NavKind.Library, current is Screen.Library, Modifier.weight(1f)) { onSelect(Screen.Library) }
+                NavItem("Profile", NavKind.Profile, current is Screen.Profile, Modifier.weight(1f)) { onSelect(Screen.Profile) }
             }
         }
     }
@@ -253,34 +244,22 @@ private fun BottomNav(current: Screen, collapsed: Boolean, onSelect: (Screen) ->
 enum class NavKind { Home, Search, Library, Profile }
 
 @Composable
-private fun NavItem(label: String, kind: NavKind, selected: Boolean, labelFraction: Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun NavItem(label: String, kind: NavKind, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = if (selected) Color.White else Color(0xFF969CA3)
-    val fraction = labelFraction.coerceIn(0f, 1f)
-    Column(
+    Box(
         modifier
             .clip(RoundedCornerShape(50.dp))
             .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         if (kind == NavKind.Profile && selected) {
-            // Avatar circle (Nuvio shows the profile photo here when selected).
-            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFFF5F7F8)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFF5F7F8)), contentAlignment = Alignment.Center) {
                 NavIcon(kind, Color(0xFF1C1C1E), iconSize = 20.dp)
             }
         } else {
-            NavIcon(kind, tint, iconSize = (24f + 4f * fraction).dp)
-        }
-        if (fraction > 0.05f) {
-            Box(Modifier.height((19f * fraction).dp), contentAlignment = Alignment.Center) {
-                Text(
-                    label, fontSize = 11.sp,
-                    color = tint.copy(alpha = fraction),
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                )
-            }
+            NavIcon(kind, tint, iconSize = 25.dp)
         }
     }
 }
@@ -288,29 +267,37 @@ private fun NavItem(label: String, kind: NavKind, selected: Boolean, labelFracti
 @Composable
 private fun NavIcon(kind: NavKind, tint: Color, iconSize: androidx.compose.ui.unit.Dp = 24.dp) {
     Canvas(Modifier.size(iconSize)) {
-        val w = size.width; val h = size.height; val sw = 2.dp.toPx()
+        val w = size.width; val h = size.height
         when (kind) {
             NavKind.Home -> {
+                // Filled house: roof + body in one silhouette.
                 val p = Path().apply {
-                    moveTo(w * 0.15f, h * 0.52f); lineTo(w * 0.5f, h * 0.18f); lineTo(w * 0.85f, h * 0.52f)
-                    moveTo(w * 0.24f, h * 0.46f); lineTo(w * 0.24f, h * 0.84f); lineTo(w * 0.76f, h * 0.84f); lineTo(w * 0.76f, h * 0.46f)
+                    moveTo(w * 0.5f, h * 0.08f)
+                    lineTo(w * 0.92f, h * 0.44f); lineTo(w * 0.80f, h * 0.44f)
+                    lineTo(w * 0.80f, h * 0.92f); lineTo(w * 0.20f, h * 0.92f)
+                    lineTo(w * 0.20f, h * 0.44f); lineTo(w * 0.08f, h * 0.44f)
+                    close()
                 }
-                drawPath(p, tint, style = Stroke(sw))
+                drawPath(p, tint)
             }
             NavKind.Search -> {
-                drawCircle(tint, radius = w * 0.28f, center = Offset(w * 0.42f, h * 0.42f), style = Stroke(sw))
-                drawLine(tint, Offset(w * 0.62f, h * 0.62f), Offset(w * 0.84f, h * 0.84f), sw)
+                drawCircle(tint, radius = w * 0.30f, center = Offset(w * 0.40f, h * 0.40f))
+                drawLine(tint, Offset(w * 0.60f, h * 0.60f), Offset(w * 0.88f, h * 0.88f), strokeWidth = w * 0.20f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
             NavKind.Library -> {
-                drawLine(tint, Offset(w * 0.22f, h * 0.18f), Offset(w * 0.22f, h * 0.82f), sw)
-                drawLine(tint, Offset(w * 0.42f, h * 0.18f), Offset(w * 0.42f, h * 0.82f), sw)
-                drawLine(tint, Offset(w * 0.62f, h * 0.30f), Offset(w * 0.84f, h * 0.30f), sw)
-                drawLine(tint, Offset(w * 0.62f, h * 0.48f), Offset(w * 0.84f, h * 0.48f), sw)
-                drawLine(tint, Offset(w * 0.62f, h * 0.66f), Offset(w * 0.84f, h * 0.66f), sw)
+                // Archive/wallet box: filled rounded body with a lid slot.
+                drawRoundRect(tint, topLeft = Offset(w * 0.10f, h * 0.16f), size = Size(w * 0.80f, h * 0.68f), cornerRadius = CornerRadius(w * 0.12f, w * 0.12f))
+                drawLine(Color(0xFF1C1C1E), Offset(w * 0.26f, h * 0.50f), Offset(w * 0.74f, h * 0.50f), strokeWidth = w * 0.10f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
             NavKind.Profile -> {
-                drawCircle(tint, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.36f), style = Stroke(sw))
-                drawArc(tint, startAngle = 200f, sweepAngle = 140f, useCenter = false, topLeft = Offset(w * 0.20f, h * 0.48f), size = Size(w * 0.60f, h * 0.52f), style = Stroke(sw))
+                drawCircle(tint, radius = w * 0.20f, center = Offset(w * 0.5f, h * 0.34f))
+                val p = Path().apply {
+                    moveTo(w * 0.16f, h * 0.90f)
+                    cubicTo(w * 0.18f, h * 0.62f, w * 0.34f, h * 0.55f, w * 0.5f, h * 0.55f)
+                    cubicTo(w * 0.66f, h * 0.55f, w * 0.82f, h * 0.62f, w * 0.84f, h * 0.90f)
+                    close()
+                }
+                drawPath(p, tint)
             }
         }
     }
@@ -365,7 +352,7 @@ private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions, onScrol
                 while (heroItems.size > 1) {
                     delay(8000)
                     val next = (pagerState.currentPage + 1) % heroItems.size
-                    runCatching { pagerState.animateScrollToPage(next) }
+                    runCatching { pagerState.animateScrollToPage(next, animationSpec = androidx.compose.animation.core.tween(700)) }
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -379,7 +366,15 @@ private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions, onScrol
                 Box(Modifier.fillMaxWidth().height(heroH).clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))) {
                     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                         val item = heroItems[page]
-                        AsyncImage(imgUrl(item.backdropPath, "w1280"), Modifier.fillMaxSize(), ContentScale.Crop)
+                        val pageOffset = ((pagerState.currentPage - page).toFloat() - pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                        AsyncImage(
+                            imgUrl(item.backdropPath, "w1280"),
+                            Modifier.fillMaxSize().graphicsLayer {
+                                translationX = -pageOffset * size.width * 0.12f
+                                scaleX = 1.12f; scaleY = 1.12f
+                            },
+                            ContentScale.Crop,
+                        )
                     }
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.45f), MaterialTheme.colorScheme.background))))
                     val current = heroItems[pagerState.currentPage]
@@ -402,11 +397,11 @@ private fun HomeScreen(api: HistreamApi, tick: Int, actions: NavActions, onScrol
                         }
                         Spacer(Modifier.height(16.dp))
                         if (isPhone) {
-                            PlayPill("View Details", Modifier.widthIn(max = 320.dp)) { actions.openItem(current) }
+                            PlayPill("View Details", Modifier.widthIn(max = 300.dp), height = 42.dp) { actions.openItem(current) }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                PlayPill("Play") { actions.playItem(current, current.season ?: 1, current.episode ?: 1, false) }
-                                GhostPill("View Details") { actions.openItem(current) }
+                                PlayPill("Play", height = 42.dp) { actions.playItem(current, current.season ?: 1, current.episode ?: 1, false) }
+                                GhostPill("View Details", height = 42.dp) { actions.openItem(current) }
                             }
                         }
                         Spacer(Modifier.height(16.dp))
