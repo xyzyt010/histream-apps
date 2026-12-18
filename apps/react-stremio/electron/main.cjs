@@ -1,6 +1,33 @@
-const { app, BrowserWindow, ipcMain, net, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, net, shell, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
+
+const BLOCKED_AD_DOMAINS = [
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'googletagservices.com',
+  'adservice.google.com', 'ads.google.com', 'adnxs.com', 'adsrvr.org', 'rubiconproject.com',
+  'pubmatic.com', 'openx.net', 'criteo.com', 'criteo.net', 'taboola.com', 'outbrain.com',
+  'mgid.com', 'revcontent.com', 'popads.net', 'popcash.net', 'propellerads.com',
+  'propellerclick.com', 'onetag-sys.com', 'adsterra.com', 'exoclick.com', 'exosrv.com',
+  'juicyads.com', 'trafficjunky.net', 'clickadu.com', 'hilltopads.net', 'monetag.com',
+  'monetag.in', 'adcash.com', 'adskeeper.com', 'adskeeper.co.uk', 'a-ads.com',
+  'bidvertiser.com', 'clickaine.com', 'clicksor.com', 'displaycontentnetwork.com',
+  'evadav.com', 'galaksion.com', 'kadam.net', 'media.net', 'popunder.ru', 'popmyads.com',
+  'revenuehits.com', 'adfoc.us', 'adf.ly', 'shorte.st', 'linkbucks.com', 'yllix.com',
+  'google-analytics.com', 'googletagmanager.com', 'hotjar.com', 'mixpanel.com',
+  'segment.io', 'amplitude.com', 'scorecardresearch.com', 'quantserve.com',
+];
+
+function isAdUrl(rawUrl) {
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch { return false; }
+  const host = parsed.hostname.toLowerCase();
+  if (BLOCKED_AD_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) return true;
+  if (host.startsWith('ads.') || host.startsWith('ad.') || host.startsWith('banner.')) return true;
+  if (host.includes('.ads.') || host.includes('.adserver.')) return true;
+  const p = parsed.pathname.toLowerCase();
+  return p.includes('/ads/') || p.includes('/adserver') || p.includes('/advert') ||
+    p.includes('popunder') || p.includes('prebid');
+}
 
 const COOKIE_FILE = () => path.join(app.getPath('userData'), 'simplex-cookies.json');
 
@@ -17,6 +44,11 @@ function saveCookies(jar) {
     fs.writeFileSync(COOKIE_FILE(), JSON.stringify(jar, null, 2));
   } catch {}
 }
+
+ipcMain.handle('simplex-open-external', async (_event, url) => {
+  if (typeof url === 'string' && /^https?:\/\//.test(url)) { try { await shell.openExternal(url); } catch {} }
+  return true;
+});
 
 ipcMain.handle('simplex-http', async (_event, { url, method = 'GET', headers = {}, body = null }) => {
   const host = new URL(url).hostname;
@@ -69,13 +101,16 @@ function createWindow() {
     },
   });
 
-  // Embed players require fullscreen/autoplay permissions across nested iframes.
-  win.webContents.session.setPermissionRequestHandler((_wc, permission, cb) => {
+  const ses = win.webContents.session;
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+    callback({ cancel: isAdUrl(details.url) });
+  });
+  // Block popups/popunders entirely (ads use these for external opens).
+  ses.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['media', 'fullscreen', 'pointerLock'].includes(permission));
   });
-
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (/^https:\/\/github\.com\/xyzyt010\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
 

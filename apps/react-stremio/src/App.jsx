@@ -47,6 +47,9 @@ export default function App() {
 
   useEffect(() => {
     const onHash = () => {
+      const key = location.hash.replace(/^#/, '') || '/';
+      const stack = navStackRef.current;
+      if (stack[stack.length - 1] !== key) stack.push(key);
       setRoute(parseHash());
       window.scrollTo(0, 0);
     };
@@ -97,6 +100,33 @@ export default function App() {
     setPreferredServerState(k);
     localStorage.setItem('simplex_preferred_server', k);
   };
+
+  // In-app navigation stack: Back always moves inside the app (never out).
+  const navStackRef = useRef([location.hash.replace(/^#/, '') || '/']);
+  const goBack = useCallback(() => {
+    const stack = navStackRef.current;
+    let target = '/';
+    if (stack.length > 1) {
+      stack.pop();
+      target = stack[stack.length - 1] || '/';
+    }
+    window.history.replaceState(null, '', `#${target}`);
+    setRoute(parseHash());
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Android hardware Back: close player / leave section, never kill the app.
+  useEffect(() => {
+    window.__stBack = () => {
+      if (playerSession) {
+        setPlayerSession(null);
+        setLibRefresh((v) => v + 1);
+        return;
+      }
+      goBack();
+    };
+    return () => { delete window.__stBack; };
+  }, [playerSession, goBack]);
 
   const inWatchlist = useCallback((id, type) => watchlistKeys.has(`${id}:${type}`), [watchlistKeys]);
 
@@ -160,7 +190,7 @@ export default function App() {
     });
   }, []);
 
-  const playLive = useCallback((channel, url) => {
+  const playLive = useCallback((channel, url, suggestions = []) => {
     setPlayerSession({
       item: { id: 0, mediaType: 'movie', title: channel.name, posterPath: channel.logo || null },
       title: channel.name,
@@ -168,7 +198,19 @@ export default function App() {
       directUrl: url,
       season: 1,
       episode: 1,
+      live: channel,
+      liveChannels: suggestions,
     });
+  }, []);
+
+  const switchLive = useCallback((channel) => {
+    setPlayerSession((prev) => prev ? {
+      ...prev,
+      item: { ...prev.item, title: channel.name, posterPath: channel.logo || null },
+      title: channel.name,
+      directUrl: channel.primaryStream || channel.streams?.[0]?.url || '',
+      live: channel,
+    } : null);
   }, []);
 
   const submitSearch = (e) => {
@@ -253,7 +295,7 @@ export default function App() {
         playDirect={playDirect}
         inWatchlist={inWatchlist}
         onToggleWatchlist={onToggleWatchlist}
-        onBack={() => window.history.back()}
+        onBack={goBack}
       />
     );
   } else if (page === 'person') {
@@ -262,7 +304,7 @@ export default function App() {
         id={parts[1]}
         openItem={openItem}
         playItem={playItem}
-        onBack={() => window.history.back()}
+        onBack={goBack}
       />
     );
   } else if (page === 'library') {
@@ -416,9 +458,9 @@ export default function App() {
           session={playerSession}
           preferredServer={preferredServer}
           setPreferredServer={setPreferredServer}
-          onEpisodeStep={(delta) =>
-            setPlayerSession((prev) => prev ? { ...prev, episode: Math.max(1, (prev.episode || 1) + delta) } : null)
-          }
+          onOpenItem={(it) => { setPlayerSession(null); openItem(it); }}
+          onOpenPerson={(pid) => { setPlayerSession(null); openPerson(pid); }}
+          onSwitchLive={switchLive}
           onClose={() => {
             setPlayerSession(null);
             setLibRefresh((v) => v + 1);

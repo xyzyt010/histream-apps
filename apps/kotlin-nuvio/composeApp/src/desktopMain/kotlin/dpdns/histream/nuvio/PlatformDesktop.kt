@@ -59,6 +59,11 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
 
 actual fun urlHost(url: String): String = runCatching { URI(url).host ?: "" }.getOrDefault("")
 
+@androidx.compose.runtime.Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    // Desktop uses window controls / Esc; nothing to intercept.
+}
+
 actual fun setPlayerFullscreen(active: Boolean) {
     // Desktop: the player surface already fills the window in fullscreen mode.
 }

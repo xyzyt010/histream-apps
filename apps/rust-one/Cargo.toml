@@ -1,6 +1,6 @@
 [package]
 name = "histream-one"
-version = "1.0.0"
+version = "1.2.0"
 edition = "2021"
 description = "Histream One — native Slint/Skia edition (histream/simplex backend, Stremio addons, MDBList ratings)"
 license = "GPL-3.0-or-later"

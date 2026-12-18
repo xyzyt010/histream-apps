@@ -333,7 +333,7 @@ export default function Detail({
                   >
                     <div>
                       <div className="st-stream-name">Simplex Player</div>
-                      <div className="st-stream-sub">40+ servers · switch inside player</div>
+                      <div className="st-stream-sub">40+ servers | switch inside player</div>
                     </div>
                     <span className="st-ep-play is-green"><PlayIcon size={15} /></span>
                   </button>
@@ -345,7 +345,7 @@ export default function Detail({
                       onClick={() => playDirect({ url: selfHosted.streamUrl, title, item, fileName: selfHosted.fileName })}
                     >
                       <div>
-                        <div className="st-stream-name">My Server · Direct</div>
+                        <div className="st-stream-name">My Server | Direct</div>
                         <div className="st-stream-sub">{selfHosted.fileName}</div>
                       </div>
                       <span className="st-ep-play is-green"><PlayIcon size={15} /></span>

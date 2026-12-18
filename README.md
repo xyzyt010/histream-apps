@@ -1,5 +1,7 @@
 # histream-apps
 
+Current release: **v1.2.0** (Android APK + Linux/Windows desktop, tag `v1.2.0`).
+
 Four editions planned around **one backend only — Simplex**
 (`https://simplex.yellod.dpdns.org`): all catalog data, TMDB logos/cast,
 collections, search, live TV, the 43-server embed/anime/self-hosted catalogue,
@@ -9,8 +11,8 @@ See [`shared-spec/architecture.md`](shared-spec/architecture.md) and
 
 | # | App | Stack | Style | Status |
 |---|---|---|---|---|
-| 1 | [`apps/react-stremio`](apps/react-stremio) | React 19 + Vite, Electron, Capacitor | **Stremio v5** — left rail (desktop) / bottom bar (mobile), Board, Discover, side episode panel | Active — Web, Linux/Windows, Android |
-| 2 | [`apps/kotlin-nuvio`](apps/kotlin-nuvio) | Kotlin Multiplatform + Compose | **Nuvio mobile** — floating pill dock, auto-advancing logo hero, inverted-white Play, circular actions | Active — Android, Linux/Windows |
+| 1 | [`apps/react-stremio`](apps/react-stremio) | React 19 + Vite, Electron, Capacitor | **Stremio v5** — official-style compact dock, scroll-away thin search bar, Board, Discover, proper Details page, YouTube-style player page, Live TV + native recorder | Active — Web, Linux/Windows, Android |
+| 2 | [`apps/kotlin-nuvio`](apps/kotlin-nuvio) | Kotlin Multiplatform + Compose | **Nuvio mobile** — static compact icons-only dock, auto-advancing logo hero, inverted-white Play, YouTube-style player page | Active — Android, Linux/Windows |
 | 3 | [`apps/rust-one`](apps/rust-one) | Rust + Slint + Skia | Histream One — custom native design | Baseline (phase-2 upgrade) |
 | 4 | `apps/lvgl-one` | C/C++ + LVGL | Embedded / high-FPS native | Planned (phase 2) |
 
@@ -34,6 +36,15 @@ See [`shared-spec/architecture.md`](shared-spec/architecture.md) and
 
 Screenshots: [`docs/screenshots/`](docs/screenshots/) — React board/detail/person,
 Kotlin home/phone/detail, Rust home.
+
+### v1.2.0 highlights
+
+- **Android-first player pages** (both apps): 16:9 video pinned to the top on black, title/meta with `|` separators, server/stream switcher, description card, episodes, cast and More Like This below — no overlays on the video, hardware Back closes the player.
+- **Fullscreen that works**: Nuvio's WebView rotates to landscape/immersive and restores on exit without recreating the player (no black screen); Stremio's iframe fullscreen uses a native black overlay with the same rotation.
+- **Live TV**: Stremio channels open in the same player page with Record & save (native `Downloads/Simplex` saving on Android), Picture-in-Picture, Download, stream switching and relay retry. The Live Recorder module can be installed/uninstalled in Settings.
+- **Ad blocking in depth**: request-level ad/tracker blocklists in Android WebView/Capacitor and Electron, popups disabled, in-page popunder/overlay stripping.
+- **Navigation**: Stremio's Back never leaves the app (in-app route stack); Nuvio pops its own screen stack.
+- **Versioned & updateable**: v1.2.0 everywhere; Settings/Profile shows the version with a GitHub-release update check.
 
 ## Build
 

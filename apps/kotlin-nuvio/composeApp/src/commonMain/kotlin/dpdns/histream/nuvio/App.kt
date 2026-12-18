@@ -154,6 +154,12 @@ fun SimplexNuvioApp() {
             )
         }
 
+        // Back always stays inside the app: close player, leave a section,
+        // and at the root do nothing instead of finishing the activity.
+        PlatformBackHandler(enabled = true) {
+            if (player != null) player = null else if (backStack.size > 1) pop()
+        }
+
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {

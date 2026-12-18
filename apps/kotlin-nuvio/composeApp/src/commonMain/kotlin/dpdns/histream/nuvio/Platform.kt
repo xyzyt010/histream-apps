@@ -5,6 +5,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.Dp
 
+const val APP_VERSION = "1.2.0"
+const val UPDATE_REPO = "xyzyt010/histream-apps"
+
 data class HttpResp(val status: Int, val body: ByteArray, val setCookies: List<String> = emptyList()) {
     val text: String get() = body.decodeToString()
     override fun equals(other: Any?): Boolean =
@@ -20,6 +23,10 @@ interface KeyValueStore {
 }
 
 expect fun createStore(): KeyValueStore
+
+/** Platform back handling (Android system Back; no-op on desktop). */
+@Composable
+expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 /** Optional deep-open for screenshots/debugging: "tv:1396", "movie:550", "person:31", "search", "library", "profile". */
 expect val initialOpen: String

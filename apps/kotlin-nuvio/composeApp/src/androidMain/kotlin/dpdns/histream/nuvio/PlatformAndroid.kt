@@ -61,6 +61,11 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
 
 actual fun urlHost(url: String): String = Uri.parse(url).host ?: ""
 
+@androidx.compose.runtime.Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+}
+
 actual fun setPlayerFullscreen(active: Boolean) {
     val activity = hostActivity() ?: return
     activity.requestedOrientation = if (active) {
@@ -68,10 +73,20 @@ actual fun setPlayerFullscreen(active: Boolean) {
     } else {
         android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
+    val win = activity.window
     if (active) {
-        activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        win.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
     } else {
-        activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0D0D0D.toInt()))
+    }
+    val controller = androidx.core.view.WindowCompat.getInsetsController(win, win.decorView)
+    if (active) {
+        controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    } else {
+        controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
     }
 }
 

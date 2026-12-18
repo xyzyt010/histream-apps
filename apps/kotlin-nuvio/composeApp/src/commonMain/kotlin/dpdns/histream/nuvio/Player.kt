@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
  * YouTube-style player page (Android-first):
  *  1. 16:9 iframe pinned at the top (fullscreen button → landscape)
  *  2. Title | meta | TMDB score
- *  3. Server dropdown + Open externally (below the player)
+ *  3. Server dropdown (below the player)
  *  4. Overview, Episodes, Cast, More Like This — all on the same page
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,33 +114,23 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(fullscreen) {
-        setPlayerFullscreen(fullscreen)
-        onDispose { setPlayerFullscreen(false) }
-    }
-
-    if (fullscreen) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (webUrl.isNotBlank()) PlatformWebPlayer(webUrl, Modifier.fillMaxSize())
-            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(resolveError ?: "Nothing to play", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
-            }
-            // No visible chrome over fullscreen video: an invisible top-left
-            // tap zone exits (same spot as the embed's own exit-fullscreen tap).
-            Box(Modifier.align(Alignment.TopStart).size(64.dp).clickable { fullscreen = false })
-        }
-        return
-    }
+    LaunchedEffect(fullscreen) { setPlayerFullscreen(fullscreen) }
+    DisposableEffect(Unit) { onDispose { setPlayerFullscreen(false) } }
+    PlatformBackHandler(enabled = fullscreen) { fullscreen = false }
 
     val server = SERVERS.firstOrNull { it.key == currentKey }
     val d = detail
     val item = session.item
 
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize().then(if (fullscreen) Modifier else Modifier.statusBarsPadding())) {
             // ---- 1. Player at the top (16:9), YouTube-style ----
+            // Same PlatformWebPlayer call site in both modes so the WebView is
+            // never recreated when toggling fullscreen (no black screen on exit).
             Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+                Modifier
+                    .then(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    .background(Color.Black)
             ) {
                 when {
                     resolving -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -155,14 +145,18 @@ fun PlayerScreen(
                         Text(resolveError ?: "This server has no stream for this title. Pick another server below.", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
                     }
                 }
-                // Invisible fallback tap zone over the embed's bottom-right
-                // corner: tapping there (where the iframe fullscreen button
-                // sits) rotates to landscape fullscreen. No visible chrome.
-                if (webUrl.isNotBlank()) {
+                // Invisible tap zones only - no visible chrome over the video.
+                if (fullscreen) {
+                    Box(Modifier.align(Alignment.TopStart).size(72.dp).clickable { fullscreen = false })
+                    Box(Modifier.align(Alignment.BottomEnd).size(72.dp).clickable { fullscreen = false })
+                } else if (webUrl.isNotBlank()) {
+                    // Fallback when the embed does not expose its own fullscreen.
                     Box(Modifier.align(Alignment.BottomEnd).size(64.dp).clickable { fullscreen = true })
                 }
             }
 
+            if (!fullscreen) {
+            Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
             // ---- 2. Title + meta (pipes, never dots) ----
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -298,6 +292,8 @@ fun PlayerScreen(
             Text("Playing on ${server?.name ?: "Simplex"} | Simplex catalogue", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(28.dp))
+            }
+            }
         }
     }
 

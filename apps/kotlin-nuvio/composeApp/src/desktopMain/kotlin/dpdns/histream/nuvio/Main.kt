@@ -11,7 +11,7 @@ fun main() = application {
     val h = if (phonePreview) 892.dp else 820.dp
     Window(
         onCloseRequest = ::exitApplication,
-        title = "Simplex — Nuvio Edition",
+        title = "Simplex — Nuvio v$APP_VERSION",
         state = WindowState(width = w, height = h),
     ) {
         SimplexNuvioApp()

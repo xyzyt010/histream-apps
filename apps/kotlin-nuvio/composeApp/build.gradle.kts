@@ -66,7 +66,7 @@ compose.desktop {
         mainClass = "dpdns.histream.nuvio.MainKt"
         nativeDistributions {
             packageName = "HistreamNuvio"
-            packageVersion = "1.0.0"
+            packageVersion = "1.2.0"
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Dmg)
             modules("java.desktop", "jdk.unsupported")
         }

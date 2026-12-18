@@ -1,12 +1,57 @@
 import React, { useEffect, useState } from 'react';
 import { SIMPLEX_BASE, login, logout, me } from '../lib/api.js';
 import { SERVERS } from '../lib/servers.js';
+import { APP_VERSION, RELEASES_URL, checkForUpdate } from '../lib/version.js';
+
+const RECORDER_KEY = 'simplex_recorder_installed';
 
 export default function Settings({ preferredServer, setPreferredServer, onAuthChange }) {
   const [user, setUser] = useState(null);
   const [cred, setCred] = useState({ u: '', p: '' });
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [updateMsg, setUpdateMsg] = useState('');
+  const [updateUrl, setUpdateUrl] = useState('');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [recorderOn, setRecorderOn] = useState(() => {
+    try { return localStorage.getItem(RECORDER_KEY) !== '0'; } catch { return true; }
+  });
+
+  const doUpdateCheck = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg('');
+    try {
+      const r = await checkForUpdate(APP_VERSION);
+      if (r.latest && r.latest !== APP_VERSION) {
+        setUpdateMsg(`Update available: ${r.tag}`);
+        setUpdateUrl(r.url || RELEASES_URL);
+      } else {
+        setUpdateUrl('');
+        setUpdateMsg(`You’re on the latest version (v${APP_VERSION}).`);
+      }
+    } catch (e) {
+      setUpdateMsg(e.message || 'Could not check for updates.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const openRelease = (url = RELEASES_URL) => {
+    if (typeof window !== 'undefined' && window.SimplexNative?.openUrl) {
+      window.SimplexNative.openUrl(url);
+    } else if (window.simplexDesktop?.openExternal) {
+      window.simplexDesktop.openExternal(url);
+    } else {
+      window.location.assign(url);
+    }
+  };
+
+  const toggleRecorder = () => {
+    const next = !recorderOn;
+    setRecorderOn(next);
+    try { localStorage.setItem(RECORDER_KEY, next ? '1' : '0'); } catch {}
+    setMsg(next ? 'Live Recorder module installed natively on this device.' : 'Live Recorder module uninstalled.');
+  };
 
   useEffect(() => {
     me().then((d) => setUser(d?.authenticated ? d.user : null));
@@ -93,10 +138,42 @@ export default function Settings({ preferredServer, setPreferredServer, onAuthCh
       </div>
 
       <div className="st-card-box">
+        <h3>Live Recorder</h3>
+        <p className="st-note">
+          {recorderOn
+            ? 'Installed natively on this device. Record any IPTV channel from its player — files are saved to Downloads/Simplex and the module adds no background services.'
+            : 'Uninstalled. Recording controls are hidden from Live TV players. You can reinstall at any time; nothing runs in the background.'}
+        </p>
+        <div className="st-btn-row">
+          <button type="button" className={recorderOn ? 'st-btn st-btn-glass' : 'st-btn st-btn-play'} onClick={toggleRecorder}>
+            {recorderOn ? 'Uninstall Live Recorder' : 'Install Live Recorder'}
+          </button>
+        </div>
+      </div>
+
+      <div className="st-card-box">
+        <h3>Ad blocking</h3>
+        <p className="st-note">
+          On. Ad and tracker requests are blocked in the app and inside player embeds, popups are disabled, and ad overlays are stripped automatically.
+        </p>
+      </div>
+
+      <div className="st-card-box">
         <h3>About</h3>
         <p className="st-note">
-          Simplex — Stremio Edition. Powered exclusively by Simplex for catalog metadata, cast filmographies, Live TV, Watchlist, Continue Watching, and 40+ playback servers.
+          Simplex — Stremio Edition v{APP_VERSION}. Powered exclusively by Simplex for catalog metadata, cast filmographies, Live TV, Watchlist, Continue Watching, and 40+ playback servers.
         </p>
+        {updateMsg ? <div className="st-ok">{updateMsg}</div> : null}
+        <div className="st-btn-row">
+          <button type="button" className="st-btn st-btn-glass" onClick={doUpdateCheck} disabled={checkingUpdate}>
+            {checkingUpdate ? 'Checking…' : 'Check for updates'}
+          </button>
+          {updateUrl ? (
+            <button type="button" className="st-btn st-btn-play" onClick={() => openRelease(updateUrl)}>Download update</button>
+          ) : (
+            <button type="button" className="st-btn st-btn-glass" onClick={() => openRelease(RELEASES_URL)}>Release notes</button>
+          )}
+        </div>
       </div>
     </div>
   );

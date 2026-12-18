@@ -29,9 +29,11 @@ export default function Search({ query, openItem, openPerson, playItem }) {
     person: results.filter((x) => x.mediaType === 'person').length,
   }), [results]);
 
-  const visible = useMemo(() => (
-    filter === 'all' ? results : results.filter((x) => x.mediaType === filter)
-  ), [results, filter]);
+  const visible = useMemo(() => {
+    if (filter !== 'all') return results.filter((x) => x.mediaType === filter);
+    // Titles first, people last (stable within each group).
+    return [...results].sort((a, b) => (a.mediaType === 'person' ? 1 : 0) - (b.mediaType === 'person' ? 1 : 0));
+  }, [results, filter]);
 
   if (!query?.trim()) {
     return <div className="st-empty">Type in the search bar above to find movies, series, or cast.</div>;

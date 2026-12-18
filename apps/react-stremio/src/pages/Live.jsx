@@ -138,8 +138,8 @@ export default function Live({ onPlayChannel }) {
                   className="st-live-card"
                   role="button"
                   tabIndex={0}
-                  onClick={() => onPlayChannel?.(ch, ch.primaryStream || ch.streams?.[0]?.url || '')}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPlayChannel?.(ch, ch.primaryStream || ch.streams?.[0]?.url || ''); } }}
+                  onClick={() => onPlayChannel?.(ch, ch.primaryStream || ch.streams?.[0]?.url || '', visible.filter((x) => x.id !== ch.id).slice(0, 12))}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPlayChannel?.(ch, ch.primaryStream || ch.streams?.[0]?.url || '', visible.filter((x) => x.id !== ch.id).slice(0, 12)); } }}
                 >
                   <div className="st-live-logo">
                     {ch.logo ? (
@@ -151,7 +151,7 @@ export default function Live({ onPlayChannel }) {
                   </div>
                   <div className="st-live-info">
                     <div className="st-live-name">{ch.name}</div>
-                    <div className="st-live-meta">{ch.country?.name || 'Worldwide'} · {ch.primaryCategory || 'Live'}</div>
+                    <div className="st-live-meta">{ch.country?.name || 'Worldwide'} | {ch.primaryCategory || 'Live'}</div>
                   </div>
                   <button
                     type="button"

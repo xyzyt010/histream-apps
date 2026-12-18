@@ -79,6 +79,12 @@ fun SearchScreen(api: HistreamApi, actions: NavActions, onScrolled: (Boolean) ->
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(bottom = 120.dp),
             ) {
+                if (titles.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Titles", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
+                }
+                items(titles, key = { "${it.mediaType}${it.id}" }) { item ->
+                    PosterCard(item, onOpen = actions.openItem, onPlay = { actions.playItem(it, 1, 1, false) }, width = 600.dp)
+                }
                 if (people.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Text("People", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
                 }
@@ -91,12 +97,6 @@ fun SearchScreen(api: HistreamApi, actions: NavActions, onScrolled: (Boolean) ->
                         Text(item.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("Person", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-                if (titles.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Titles", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
-                }
-                items(titles, key = { "${it.mediaType}${it.id}" }) { item ->
-                    PosterCard(item, onOpen = actions.openItem, onPlay = { actions.playItem(it, 1, 1, false) }, width = 600.dp)
                 }
             }
         }
@@ -202,6 +202,8 @@ fun ProfileScreen(
     var authMsg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showServers by remember { mutableStateOf(false) }
+    var updateMsg by remember { mutableStateOf<String?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
 
     fun refreshMe() {
         scope.launch {
@@ -299,6 +301,47 @@ fun ProfileScreen(
                     Text("${currentServer.name} | ${currentServer.quality}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Change", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                Text("App", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Simplex Nuvio v$APP_VERSION | Android", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Ad blocking is always on in the player (requests, popups and overlays).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (updateMsg != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(updateMsg!!, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(12.dp))
+                GhostPill(if (checkingUpdate) "Checking…" else "Check for updates", Modifier.fillMaxWidth()) {
+                    if (!checkingUpdate) {
+                        checkingUpdate = true; updateMsg = null
+                        scope.launch {
+                            val resp = runCatching {
+                                httpRequest("GET", "https://api.github.com/repos/$UPDATE_REPO/releases/latest",
+                                    mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "SimplexNuvio/$APP_VERSION"))
+                            }.getOrNull()
+                            val tag = resp?.takeIf { it.status in 200..299 }?.let { r ->
+                                runCatching { kotlinx.serialization.json.Json.parseToJsonElement(r.text).o()?.s("tag_name") }.getOrNull()
+                            }
+                            if (tag == null) {
+                                updateMsg = "Couldn’t check for updates right now."
+                            } else {
+                                val latest = tag.trimStart('v')
+                                if (latest == APP_VERSION) {
+                                    updateMsg = "You’re on the latest version (v$APP_VERSION)."
+                                } else {
+                                    updateMsg = "Update available: $tag — opening the release page."
+                                    openExternal("https://github.com/$UPDATE_REPO/releases/latest")
+                                }
+                            }
+                            checkingUpdate = false
+                        }
+                    }
+                }
             }
         }
 
